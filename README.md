@@ -8,6 +8,9 @@ Built with Flask + Flask-SocketIO (WebSockets) and SQLite for saved quizzes.
 
 Released under the MIT License (see [LICENSE](LICENSE)).
 
+**New here?** Watch the 1-minute video
+[How to download and play (Windows)](docs/how_to_download_and_play.mp4).
+
 ## Getting the code (GitHub)
 
 The project is kept in a private GitHub repository. To work on it, the
@@ -26,8 +29,23 @@ each computer:
 - `build/`, `dist/` and `tools/cloudflared.exe`: the built Windows app and
   the public-link program.
 
-Share the built Windows app as the zip from `dist/` (for example as a
-GitHub Release), not by committing it.
+Share the built Windows app as a GitHub Release, not by committing it.
+
+### Making a Release (the downloadable Windows app)
+
+GitHub builds the Windows app for you, so nobody needs to build it by hand:
+
+1. Push your latest changes.
+2. On GitHub, open **Actions > Build Windows app > Run workflow**, type a
+   version such as `v0.2.3`, and press **Run workflow**.
+3. After about 5-10 minutes the **Releases** page has
+   `AntelopesAndAnswers-windows.zip` (the file the how-to video tells
+   players to download). Running it again with the same version replaces
+   the zip; a new version makes a new Release.
+
+The steps are in `.github/workflows/build-windows.yml`. It installs
+`requirements-build.txt`, runs `build_exe.py` on a Windows computer, checks
+that the app starts, and uploads the zip.
 
 ## Opening in PyCharm
 
@@ -698,6 +716,8 @@ antelopes_and_answers/
   LICENSE                 MIT License
   .gitignore              Files Git leaves out (data, .venv, builds...)
   .gitattributes          Line-ending rules for Git
+  .github/workflows/build-windows.yml   Builds the Windows zip and publishes a Release
+  docs/how_to_download_and_play.mp4   1-minute video: download and play on Windows
   requirements.txt
   build_exe.py            Builds the Windows app (see "Windows app")
   requirements-build.txt  Extra package needed only for building the app (PyInstaller)

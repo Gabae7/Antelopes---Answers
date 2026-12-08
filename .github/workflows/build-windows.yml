@@ -1,0 +1,85 @@
+# Builds the Windows app (AntelopesAndAnswers-windows.zip) on a GitHub Windows
+# computer and publishes it as a Release, so players can download it from the
+# repo's Releases page (this is the zip the how-to video talks about).
+#
+# Run it: GitHub > Actions > "Build Windows app" > Run workflow, type a version
+# like v0.2.3, press Run workflow. Pushing a tag such as v0.2.4 also runs it.
+name: Build Windows app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (for example v0.2.3)"
+        required: true
+        default: "v0.2.3"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # needed to create the Release and upload the zip
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-build.txt
+
+      - name: Build the app
+        run: python build_exe.py
+
+      - name: Check the app starts
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\AntelopesAndAnswers\AntelopesAndAnswers.exe" -PassThru -WindowStyle Hidden
+          $ok = $false
+          for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
+            Start-Sleep -Seconds 2
+            try { $ok = (Invoke-WebRequest "http://localhost:5000/" -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch {}
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "The app did not start." }
+          Write-Host "The app started and answered on port 5000."
+
+      - name: Keep a copy of the zip (Actions > this run > Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AntelopesAndAnswers-windows
+          path: dist/AntelopesAndAnswers-windows.zip
+
+      - name: Publish the Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          $notes = @"
+          ## Download and play (Windows)
+
+          1. Download **AntelopesAndAnswers-windows.zip** below (under Assets).
+          2. Right-click it > **Extract All** > **Extract**.
+          3. Open the folder and double-click **AntelopesAndAnswers.exe**.
+             - "Windows protected your PC"? Click **More info**, then **Run anyway** (the app isn't signed).
+             - Windows Firewall asks? Click **Allow access**, or players' phones can't connect.
+          4. The host screen opens in your browser. Players scan the QR code to join.
+
+          Close the small black window to stop the game. Your quizzes are saved in the ``data`` folder next to the .exe.
+          See the 1-minute video in ``docs/how_to_download_and_play.mp4`` and ``README.txt`` inside the zip.
+          "@
+          gh release view $env:VERSION *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:VERSION "dist/AntelopesAndAnswers-windows.zip" --clobber
+          } else {
+            gh release create $env:VERSION "dist/AntelopesAndAnswers-windows.zip" --title "Antelopes & Answers $env:VERSION" --notes $notes --target $env:GITHUB_SHA
+          }
