@@ -1,0 +1,421 @@
+{% extends "base.html" %}
+{% block mascot %}idle{% endblock %}
+{% block bubble %}Scan the QR code to join!{% endblock %}
+{% block content %}
+<h2 class="subtitle">{{ quiz_name }}</h2>
+
+<div id="lobby">
+ {# Wide screens: join info on the left, players on the right (see .lobby-* in style.css) #}
+ <div class="lobby-join">
+  <div class="join-qr">
+    <img id="joinQr" src="{{ qr_svg }}" alt="QR code to join room {{ code }}">
+    <p class="muted">Scan to join on your phone</p>
+  </div>
+  <p class="muted">or go to:</p>
+  <p class="muted join-link"><a id="joinLink" href="{{ join_url }}" style="color:#fff;">{{ join_url }}</a></p>
+  {# Public link status: ready = any Wi-Fi/phone data; otherwise same network only #}
+  <p class="link-status {{ link_status }}" id="linkStatus" role="status">{{ link_message }}{% if link_status == 'starting' %} Until then, players must be on the same network as this computer.{% elif link_status != 'ready' %} Players must be on the same network as this computer.{% endif %}</p>
+  <p class="muted">and enter this code:</p>
+  <div class="room-code">{{ code }}</div>
+  <a class="btn btn-secondary" id="cancelBtn" href="{{ url_for('main.title') }}">Cancel</a>
+ </div>
+ <div class="lobby-side">
+  <h3 class="lobby-count" id="lobbyCount" aria-live="polite">Waiting for players&hellip;</h3>
+  <div id="players"></div>
+  {# Player reactions float up on this screen between questions and on the final results #}
+  <button type="button" class="rx-toggle" id="rxToggle" aria-pressed="true">Player reactions: <b id="rxToggleState">On</b></button>
+  <button class="btn" onclick="startGame()">Start</button>
+ </div>
+</div>
+
+{# Full-screen "projector" layout while a question is up (see .in-question in style.css) #}
+<div id="question" style="display:none;">
+  <div class="q-status"><span class="q-type-tag" id="qtype"></span><span class="timer" id="timer"></span><span class="q-progress" id="progress"></span></div>
+  {# The mascot announces the question type for the first ~2 seconds of the reading time #}
+  <div class="q-announce" id="qAnnounce" hidden></div>
+  <h2 class="subtitle question-text" id="qtext"></h2>
+  <p class="muted q-hint" id="qhint" style="display:none;">Select all that apply</p>
+  <div class="question-image-wrap" id="qimageWrap" hidden><img id="qimage" alt=""></div>
+  <div class="answer-grid" id="qoptions"></div>
+</div>
+
+{# Step 1 after a question: answer totals as an "Antelope Race" dust trail (static/js/race.js) #}
+<div id="totals" style="display:none;">
+  <h2 class="subtitle question-text" id="totalsQ"></h2>
+  <div class="race-card">
+    <div class="trail" id="raceTrail" role="img" aria-label="Answer totals"></div>
+    <p class="race-tally" id="raceTally">Counting answers&hellip;</p>
+  </div>
+  <button class="btn" id="showScoresBtn" onclick="showScores()">Show Scores</button>
+</div>
+
+{# Step 2: scoreboard + host-only answer details #}
+<div id="reveal" style="display:none;">
+  <h2 class="subtitle">Standings</h2>
+  <p class="muted standings-sub" id="standingsSub"></p>
+  {# "Mesa Climb": top 5 on the ledges of a mesa (static/js/mesa.js) #}
+  <div class="mesa-card" id="scores"></div>
+  <p class="muted" id="noPlayers" hidden>No players joined.</p>
+
+  {# Host-only breakdown. Closed by default so it stays off the projector. #}
+  <details class="card answer-details" id="answerDetails">
+    <summary><span class="when-closed">Show answer details</span><span class="when-open">Hide answer details</span></summary>
+    <p class="details-summary" id="detailsSummary"></p>
+    <div id="detailsList"><p class="muted">Loading&hellip;</p></div>
+  </details>
+
+  <button class="btn" onclick="nextQuestion()" id="nextBtn">Next</button>
+</div>
+
+<div id="gameover" style="display:none;">
+  <h1 class="title" style="margin-top:0;">Results</h1>
+  {# "Wanted Posters" for the top 3 (static/js/posters.js) #}
+  <div class="wp-card" id="finalPosters"></div>
+  <p class="muted" id="finalNone" hidden>No players joined.</p>
+  <section class="final-rest" id="finalRestWrap" hidden>
+    <h2 class="final-rest-title">Everyone else</h2>
+    <ol class="final-rest-list" id="finalRest" tabindex="0" aria-label="Everyone else, in order"></ol>
+  </section>
+  <a class="btn btn-download" id="downloadResults" href="{{ url_for('main.host_results_csv', code=code) }}" download>Download Results (CSV)</a>
+  <a class="btn" href="{{ url_for('main.title') }}">Home</a>
+</div>
+
+<button type="button" id="endGameBtn" hidden>&#10005; End game</button>
+<div id="reactionLayer" aria-hidden="true"></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/race.js') }}"></script>
+<script src="{{ url_for('static', filename='js/mesa.js') }}"></script>
+<script src="{{ url_for('static', filename='js/posters.js') }}"></script>
+<script src="{{ url_for('static', filename='js/reactions.js') }}"></script>
+<script>
+document.body.classList.add('in-lobby');            // wide side-by-side lobby layout
+const code = "{{ code }}";
+const socket = io();
+
+function avatarUrl(name) {
+  return "/static/avatars/" + name + ".png";
+}
+
+socket.on('connect', () => socket.emit('host_join', {code}));
+
+let lobbyCount = 0;
+socket.on('lobby_update', (d) => {
+  if (d.players.length > lobbyCount) AAA.sound.sfx('join');
+  lobbyCount = d.players.length;
+  lobbyPlayers = d.players;
+  renderLobby();
+  const n = d.players.length;
+  AAA.mascot('idle', n ? `${n} player${n === 1 ? '' : 's'} in. Ready when you are!` : 'Scan the QR code to join!');
+});
+
+// ---- Kicking players from the lobby: click the X, then "Kick?" within 3 seconds.
+let lobbyPlayers = [], pendingKick = null, pendingTimer = null;
+function renderLobby() {
+  const el = document.getElementById('players'), n = lobbyPlayers.length;
+  document.getElementById('lobbyCount').textContent = n ? `${n} player${n === 1 ? '' : 's'} joined` : 'Waiting for players\u2026';
+  // tiles get smaller as the class fills up, so ~30 players fit without scrolling
+  el.className = 'lobby-grid ' + (n <= 8 ? 'size-l' : n <= 18 ? 'size-m' : 'size-s');
+  el.innerHTML = lobbyPlayers.slice().reverse().map(p => {           // newest first
+    const confirming = pendingKick === p.pid, name = escapeHtml(p.name);
+    return `
+      <div class="lobby-tile${confirming ? ' confirming' : ''}">
+        <img class="lobby-avatar" src="${avatarUrl(p.avatar)}" alt="">
+        <span class="lobby-name" title="${name}">${name}</span>
+        <button type="button" class="kick-btn${confirming ? ' confirming' : ''}" data-pid="${p.pid}"
+          aria-label="${confirming ? `Click again to remove ${name}` : `Remove ${name}`}">${confirming ? 'Kick?' : '\u2715'}</button>
+      </div>`;
+  }).join('');
+}
+document.getElementById('players').addEventListener('click', (e) => {
+  const btn = e.target.closest('.kick-btn');
+  if (!btn) return;
+  const pid = +btn.dataset.pid;
+  clearTimeout(pendingTimer);
+  if (pendingKick === pid) {                 // second click: kick
+    pendingKick = null;
+    socket.emit('kick_player', {code, pid});
+  } else {                                   // first click: ask to confirm
+    pendingKick = pid;
+    pendingTimer = setTimeout(() => { pendingKick = null; renderLobby(); }, 3000);
+  }
+  renderLobby();
+  const again = document.querySelector(`.kick-btn[data-pid="${pid}"]`);
+  if (again) again.focus();                  // keep keyboard focus on the same player's button
+});
+
+document.getElementById('endGameBtn').addEventListener('click', () => {
+  if (confirm('End the game now? Players will need to join a new game.')) window.location = "{{ url_for('main.title') }}";
+});
+
+// ---- Player reactions: on/off in the lobby, then they float up over whatever is showing.
+const rxLayer = document.getElementById('reactionLayer');
+const reactions = AAA.reactions.layer(rxLayer);
+let reactionsOn = true;
+function showReactionSetting(on) {
+  reactionsOn = on;
+  const t = document.getElementById('rxToggle');
+  t.setAttribute('aria-pressed', on ? 'true' : 'false');
+  document.getElementById('rxToggleState').textContent = on ? 'On' : 'Off';
+}
+document.getElementById('rxToggle').addEventListener('click', () => {
+  showReactionSetting(!reactionsOn);
+  socket.emit('set_reactions', {code, enabled: reactionsOn});
+});
+socket.on('reactions_setting', (d) => showReactionSetting(!!d.enabled));
+socket.on('reaction', (d) => reactions.pop(d.id));
+
+function startGame() { AAA.sound.sfx('start'); socket.emit('start_game', {code}); }
+
+// While the public link is starting, check every few seconds and swap in the
+// public QR code / link as soon as it's ready.
+(function watchPublicLink() {
+  let status = "{{ link_status }}", tries = 0;
+  if (status !== 'starting') return;
+  const timer = setInterval(async () => {
+    tries++;
+    try {
+      const d = await (await fetch(`/host/${code}/join-info`)).json();
+      if (!d.ok) return;
+      const el = document.getElementById('linkStatus');
+      el.className = 'link-status ' + d.link_status;
+      el.textContent = d.link_message + (d.link_status === 'ready' ? '' : d.link_status === 'starting'
+        ? ' Until then, players must be on the same network as this computer.' : ' Players must be on the same network as this computer.');
+      if (d.link_status !== 'starting') {
+        document.getElementById('joinQr').src = d.qr_svg;
+        const a = document.getElementById('joinLink'); a.href = d.join_url; a.textContent = d.join_url;
+        clearInterval(timer);
+      }
+    } catch (e) { /* server busy; try again next tick */ }
+    if (tries > 40) clearInterval(timer);
+  }, 2000);
+})();
+
+const race = AAA.answerRace(document.getElementById('raceTrail'));
+let currentQuestionText = '';
+let currentQ = {index: 0, total: 0};
+let lastStandings = [];
+const mesa = AAA.mesaClimb(document.getElementById('scores'));
+const posters = AAA.wantedPosters(document.getElementById('finalPosters'));
+
+let timerInterval;
+
+let flagTimer = null, announceTimer = null;
+function endAnnounce() {
+  clearTimeout(announceTimer);
+  document.getElementById('question').classList.remove('announcing');
+  document.getElementById('qAnnounce').hidden = true;
+}
+socket.on('question_intro', (q) => {
+  document.body.classList.remove('in-lobby');
+  clearInterval(timerInterval);
+  clearTimeout(flagTimer);
+  AAA.sound.music('game');
+  AAA.sound.sfx('question');
+  AAA.mascot('hidden');
+  document.getElementById('answerDetails').open = false;
+  race.stop();
+  mesa.stop();
+  rxLayer.innerHTML = '';                            // clear leftover reactions before the question
+  currentQ = {index: q.index, total: q.total};
+  currentQuestionText = `Q${q.index + 1}/${q.total}: ${q.text}`;
+  document.getElementById('lobby').style.display = 'none';
+  document.getElementById('totals').style.display = 'none';
+  document.getElementById('reveal').style.display = 'none';
+  document.getElementById('question').style.display = 'block';
+  document.body.classList.add('in-question');       // full-screen projector layout
+  document.body.classList.remove('in-totals');
+  document.getElementById('cancelBtn').hidden = true;
+  document.getElementById('endGameBtn').hidden = false;
+  document.getElementById('qtext').innerText = `Q${q.index + 1}/${q.total}: ${q.text}`;
+  document.getElementById('qhint').style.display = q.type === 'ms' ? 'block' : 'none';
+  // Optional question picture (big screen only). It stays hidden while players
+  // read the question and appears together with the answer choices; loading it
+  // now means it shows up instantly then.
+  const qimg = document.getElementById('qimage'), qwrap = document.getElementById('qimageWrap');
+  qwrap.hidden = true;
+  if (q.image) { qimg.src = q.image; qimg.alt = 'Picture for: ' + q.text; }
+  else qimg.removeAttribute('src');
+  const opts = document.getElementById('qoptions');
+  opts.className = 'answer-grid';
+  opts.innerHTML = '<p class="muted q-ready">Get ready&hellip;</p>';
+  document.getElementById('progress').innerText = '';
+  document.getElementById('timer').innerText = '';
+  // Question type: the mascot announces it, then the question text appears.
+  document.getElementById('qtype').textContent = AAA.questionType(q.type).name;
+  AAA.announceQuestionType(document.getElementById('qAnnounce'), q.type);
+  clearTimeout(announceTimer);
+  document.getElementById('qAnnounce').hidden = false;
+  document.getElementById('question').classList.add('announcing');
+  announceTimer = setTimeout(endAnnounce, (q.announce_seconds || 0) * 1000);
+});
+
+socket.on('question_options', (q) => {
+  endAnnounce();
+  const hasPic = !!document.getElementById('qimage').getAttribute('src');
+  if (hasPic) document.getElementById('qimageWrap').hidden = false;
+  // with a picture: one row (4) or 3x2 (6); without: big 2-column grid
+  document.getElementById('qoptions').className = `answer-grid n${q.options.length}${hasPic ? ' with-pic' : ''}`;
+  document.getElementById('qoptions').innerHTML =
+    q.options.map((o, i) => `<div class="answer c${i % 6 + 1}">${AAA.answerShape(i, q.type)}<span class="answer-text">${escapeHtml(o)}</span></div>`).join('');
+
+  let remaining = q.seconds;
+  document.getElementById('timer').innerText = remaining + 's';
+  clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    remaining--;
+    document.getElementById('timer').innerText = Math.max(remaining, 0) + 's';
+    if (remaining <= 0) clearInterval(timerInterval);
+  }, 1000);
+});
+
+socket.on('answer_progress', (p) => {
+  document.getElementById('progress').innerText = `${p.answered}/${p.total} answered`;
+});
+
+socket.on('reveal', (d) => {
+  clearInterval(timerInterval);
+  document.getElementById('question').style.display = 'none';
+  document.body.classList.remove('in-question');
+  // Show the answer totals first; the scoreboard waits behind "Show Scores".
+  document.getElementById('totalsQ').innerText = currentQuestionText;
+  document.getElementById('raceTrail').innerHTML = '';
+  document.getElementById('raceTally').textContent = 'Counting answers\u2026';
+  document.getElementById('totals').style.display = 'block';
+  document.body.classList.add('in-totals');          // full-screen race (see .in-totals in style.css)
+  document.getElementById('reveal').style.display = 'none';
+  lastStandings = d.leaderboard;          // the climb plays when the host presses Show Scores
+  document.getElementById('nextBtn').innerText = d.has_more ? 'Next Question' : 'Show Final Results';
+  AAA.mascot('hidden');
+  // New question: close the details panel again until the host opens it.
+  document.getElementById('answerDetails').open = false;
+  document.getElementById('detailsSummary').textContent = '';
+  document.getElementById('detailsList').innerHTML = '<p class="muted">Loading&hellip;</p>';
+});
+
+// ---------- Host-only answer details (sent only to this screen by the server) ----------
+const RESULT_BADGE = {
+  correct: {icon: '✓', label: 'Correct'},
+  partial: {icon: '~', label: 'Partially correct'},
+  wrong:   {icon: '✗', label: 'Wrong'},
+  none:    {icon: '—', label: 'No answer'},
+};
+
+function answerChip(i, d) {
+  return `<span class="pick-chip c${i % 6 + 1}">${AAA.answerShape(i, d.type)}<span>${escapeHtml(d.options[i] ?? '?')}</span></span>`;
+}
+
+function showScores() {
+  race.stop();
+  clearTimeout(flagTimer);
+  AAA.sound.music('board');
+  document.getElementById('totals').style.display = 'none';
+  document.getElementById('reveal').style.display = 'block';
+  document.body.classList.remove('in-totals');
+  document.getElementById('standingsSub').textContent =
+    `After question ${currentQ.index + 1} of ${currentQ.total}` + (lastStandings.length > 5 ? ` \u00b7 top 5 of ${lastStandings.length}` : '');
+  const none = lastStandings.length === 0;
+  document.getElementById('noPlayers').hidden = !none;
+  document.getElementById('scores').hidden = none;
+  if (!none) mesa.show(lastStandings);
+}
+
+function startRace(d) {
+  const correct = new Set(d.correct);
+  race.play({type: d.type, options: d.options, counts: d.option_counts, correct: d.correct});
+  AAA.sound.sfx('hooves');
+  if (d.correct.length) {           // lane i finishes at 0.2s + i*0.08s + 1.6s (see race.js)
+    const lastCorrect = Math.max(...d.correct);
+    clearTimeout(flagTimer);
+    flagTimer = setTimeout(() => AAA.sound.sfx('flag'), (0.2 + lastCorrect * 0.08 + 1.6) * 1000);
+  }
+  document.getElementById('raceTrail').setAttribute('aria-label', 'Answer totals: ' +
+    d.options.map((o, i) => `${o} ${d.option_counts[i]}${correct.has(i) ? ' (correct)' : ''}`).join(', '));
+  const total = d.players.length, c = d.counts;
+  let tally;
+  if (!total) tally = 'No players answered.';
+  else if (d.type === 'ms') {
+    const picks = d.option_counts.reduce((a, b) => a + b, 0);
+    tally = `${total - c.none} of ${total} answered \u00b7 ${picks} picks \u00b7 ${c.correct} got them all`;
+  } else {
+    tally = `${total - c.none} of ${total} answered \u00b7 ${c.correct} got it right`;
+  }
+  document.getElementById('raceTally').textContent = tally;
+}
+
+socket.on('answer_details', (d) => {
+  // The question only ends early when everyone has answered, so "no answer" means time ran out.
+  if (d.counts.none > 0) AAA.sound.sfx('timesup');
+  startRace(d);
+  const c = d.counts, total = d.players.length;
+  const parts = [`${c.correct} correct`];
+  if (d.type === 'ms') parts.push(`${c.partial} partial`);
+  parts.push(`${c.wrong} wrong`, `${c.none} no answer`);
+  document.getElementById('detailsSummary').textContent =
+    total ? `${parts.join(' · ')}  (${total} player${total === 1 ? '' : 's'})` : '';
+
+  document.getElementById('detailsList').innerHTML = total ? d.players.map(p => {
+    const b = RESULT_BADGE[p.result];
+    const picks = p.answer === null ? [] : (Array.isArray(p.answer) ? p.answer : [p.answer]);
+    const chips = picks.length ? picks.map(i => answerChip(i, d)).join('') : '<span class="muted no-pick">No answer</span>';
+    return `
+      <div class="detail-row">
+        <span class="result-badge ${p.result}" title="${b.label}"><span aria-hidden="true">${b.icon}</span><span class="visually-hidden">${b.label}</span></span>
+        <img class="avatar-small" src="${avatarUrl(p.avatar)}" alt="">
+        <span class="detail-name">${escapeHtml(p.name)}</span>
+        <span class="detail-picks">${chips}</span>
+      </div>`;
+  }).join('') : '<p class="muted">No players.</p>';
+});
+
+socket.on('error', (e) => {
+  if (e && e.message) AAA.mascot('sad', e.message);
+});
+
+function nextQuestion() { socket.emit('next_question', {code}); }
+
+socket.on('game_over', (d) => {
+  race.stop();
+  mesa.stop();
+  document.getElementById('totals').style.display = 'none';
+  document.getElementById('reveal').style.display = 'none';
+  document.getElementById('gameover').style.display = 'block';
+  document.getElementById('cancelBtn').hidden = true;        // "Home" covers it now
+  document.getElementById('endGameBtn').hidden = true;
+  document.body.classList.remove('in-question', 'in-totals');
+  const board = d.leaderboard;
+  document.getElementById('finalNone').hidden = board.length > 0;
+  document.getElementById('finalPosters').hidden = board.length === 0;
+  if (!board.length) { AAA.mascot('idle', 'Thanks for playing!'); return; }
+
+  // Everyone below 3rd: one scrollable column, shown once the champion is up.
+  const restWrap = document.getElementById('finalRestWrap');
+  document.getElementById('finalRest').innerHTML = board.slice(3).map((p, i) => `
+    <li class="final-rest-row">
+      <span class="pos-badge">${i + 4}</span><img class="avatar-small" src="${avatarUrl(p.avatar)}" alt="">
+      <span class="final-rest-name">${escapeHtml(p.name)}</span><span class="final-rest-score">${p.score.toLocaleString()}</span>
+    </li>`).join('');
+  restWrap.hidden = true;
+
+  AAA.sound.music('results');
+  AAA.mascot('idle', 'Here are the final results\u2026');
+  posters.show(board, {
+    onDrop: () => setTimeout(() => AAA.sound.sfx('poster'), 380),   // thump as the poster lands
+    onDrumroll: () => { AAA.mascot('idle', 'And the winner is\u2026'); AAA.sound.sfx('drumroll'); },
+    onWinner: () => {
+      setTimeout(() => AAA.sound.sfx('fanfare'), 380);
+      AAA.mascot('cheer', `${board[0].name} wins with ${board[0].score.toLocaleString()} points!`);
+      restWrap.hidden = board.length <= 3;
+    },
+  });
+});
+
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.innerText = s;
+  return d.innerHTML;
+}
+</script>
+{% endblock %}

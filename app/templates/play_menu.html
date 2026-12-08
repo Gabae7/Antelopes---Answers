@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="subtitle">Play</h2>
+{% if is_host_device %}<a class="btn" href="{{ url_for('main.host_select') }}">Host</a>{% endif %}
+<a class="btn" href="{{ url_for('main.join_page') }}">Join</a>
+<a class="btn btn-secondary" href="{{ url_for('main.title') }}">Back</a>
+{% endblock %}

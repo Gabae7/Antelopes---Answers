@@ -1,0 +1,9 @@
+Flask>=2.3,<4
+Flask-SocketIO>=5.3,<6
+python-socketio>=5.9,<6
+simple-websocket>=1.0
+segno>=1.5
+better-profanity>=0.7,<0.8
+# Kahoot PDF import: pypdfium2 reads the PDF; RapidOCR reads picture-only PDFs (offline, models included)
+pypdfium2>=4.20
+rapidocr_onnxruntime>=1.2

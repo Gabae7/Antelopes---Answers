@@ -1,0 +1,29 @@
+# Words blocked even when they're hidden INSIDE a longer name,
+# e.g. "xxFUCKxx" or "lolshitlol". One per line.
+#
+# Only put words here that never show up inside real names. Short words
+# cause false alarms: "ass" would block Cassidy, "cock" would block Hancock,
+# "cum" would block Cumberbatch. Words like that belong in blocked_words.txt
+# (whole-word matching) instead.
+#
+# Lines starting with # are ignored. Not case-sensitive. Leetspeak (f4ck,
+# sh1t, $hit) is caught automatically. Changes apply right away.
+fuck
+shit
+cunt
+bitch
+nigg
+whore
+slut
+penis
+vagina
+dildo
+porn
+faggot
+retard
+asshole
+dumbass
+jackass
+motherf
+jizz
+hitler

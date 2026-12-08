@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block mascot %}hidden{% endblock %}
+{% block content %}
+<h2 class="subtitle">Host &mdash; choose a quiz</h2>
+{% set list_endpoint = 'main.host_start' %}
+{% set empty_message = 'No quizzes yet — create one first.' %}
+{% include "_quiz_list.html" %}
+<a class="btn btn-secondary" href="{{ url_for('main.play_menu') }}">Back</a>
+{% endblock %}

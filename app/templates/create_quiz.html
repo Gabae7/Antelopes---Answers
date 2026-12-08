@@ -1,0 +1,486 @@
+{% extends "base.html" %}
+{% block mascot %}hidden{% endblock %}
+{% block content %}
+<h2 class="subtitle">{{ 'Edit Quiz' if quiz else 'Create Quiz' }}</h2>
+<label for="quizName">Name:</label>
+<input id="quizName" value="{{ quiz.name if quiz else '' }}" placeholder="Quiz name">
+{% if duplicated %}
+<p class="notice">Duplicated! This is the new copy &mdash; rename it and make your changes. The original is unchanged.</p>
+{% endif %}
+{% if imported %}
+<p class="notice">Imported {{ imported }} question{{ '' if imported == 1 else 's' }}. Review them below; they're already saved.</p>
+{% endif %}
+
+<div id="questions"></div>
+
+<button class="btn" type="button" onclick="addQuestion()">Add Question</button>
+<button class="btn" type="button" onclick="saveQuiz()">Save</button>
+{% if quiz %}
+<form method="post" action="{{ url_for('main.duplicate_quiz', quiz_id=quiz.id) }}" id="duplicateForm">
+  <button class="btn" type="submit" id="duplicateBtn">Duplicate Quiz</button>
+</form>
+<a class="btn" id="exportBtn" href="{{ url_for('main.export_quiz', quiz_id=quiz.id) }}">Export CSV</a>
+{% if quiz.questions | selectattr('image') | list %}<p class="muted export-note">Pictures aren't included in CSV exports (only text).</p>{% endif %}
+<button class="btn btn-secondary" type="button" onclick="removeQuiz({{ quiz.id }})">Delete Quiz</button>
+{% endif %}
+<a class="btn btn-secondary" href="{{ url_for('main.create_menu') }}">Back</a>
+<p id="saveMsg" class="error" style="display:none;"></p>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Each entry: {text, type: 'mc'|'tf'|'ms', options: [...], correct_index, correct_indices}
+// 'mc' has 2-4 options (4 by default) with one correct_index.
+// 'tf' always has options ["True","False"] with one correct_index (0 or 1).
+// 'ms' has 3-6 options with 2-4 correct_indices.
+const questionsState = [];
+
+// Export and Duplicate use the last *saved* version, so warn if there are unsaved edits.
+let unsavedChanges = false;
+document.addEventListener('input', () => { unsavedChanges = true; });
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#questions button, button[onclick^="addQuestion"]')) unsavedChanges = true;
+  if (e.target.id === 'exportBtn' && unsavedChanges &&
+      !confirm('You have unsaved changes. The export will contain the last saved version. Export anyway?')) {
+    e.preventDefault();
+  }
+});
+document.getElementById('duplicateForm')?.addEventListener('submit', (e) => {
+  if (unsavedChanges &&
+      !confirm('You have unsaved changes. The copy will be made from the last saved version. Duplicate anyway?')) {
+    e.preventDefault();
+  }
+});
+
+function blankQuestion(type) {
+  if (type === 'tf') {
+    return {text: '', type: 'tf', options: ['True', 'False'], correct_index: 0, correct_indices: []};
+  }
+  if (type === 'ms') {
+    return {text: '', type: 'ms', options: ['', '', '', ''], correct_index: null, correct_indices: []};
+  }
+  return {text: '', type: 'mc', options: ['', '', '', ''], correct_index: 0, correct_indices: []};
+}
+
+function addQuestion(data) {
+  questionsState.push(data || blankQuestion('mc'));
+  renderAllQuestions();
+}
+
+function removeQuestion(idx) {
+  questionsState.splice(idx, 1);
+  renderAllQuestions();
+}
+
+function onTypeChange(idx, newType) {
+  const old = questionsState[idx];
+  questionsState[idx] = Object.assign(blankQuestion(newType), {text: old.text, image: old.image || null});
+  renderAllQuestions();
+}
+
+function onTextChange(idx, value) {
+  questionsState[idx].text = value;
+}
+
+function onMcOptionChange(idx, optIdx, value) {
+  questionsState[idx].options[optIdx] = value;
+}
+
+function onMcCorrectChange(idx, optIdx) {
+  questionsState[idx].correct_index = optIdx;
+}
+
+function onMsOptionChange(idx, optIdx, value) {
+  questionsState[idx].options[optIdx] = value;
+}
+
+function onMsCheckChange(idx, optIdx, checked) {
+  const q = questionsState[idx];
+  const set = new Set(q.correct_indices);
+  if (checked) set.add(optIdx); else set.delete(optIdx);
+  q.correct_indices = Array.from(set).sort((a, b) => a - b);
+}
+
+// Multiple choice: 2 to 4 answers.
+function addMcOption(idx) {
+  const q = questionsState[idx];
+  if (q.options.length >= 4) return;
+  q.options.push('');
+  renderAllQuestions();
+}
+
+function removeMcOption(idx, optIdx) {
+  const q = questionsState[idx];
+  if (q.options.length <= 2) return;
+  q.options.splice(optIdx, 1);
+  if (q.correct_index === optIdx) q.correct_index = 0;            // the correct answer was removed
+  else if (q.correct_index > optIdx) q.correct_index -= 1;        // keep pointing at the same answer
+  renderAllQuestions();
+}
+
+function addMsOption(idx) {
+  const q = questionsState[idx];
+  if (q.options.length >= 6) return;
+  q.options.push('');
+  renderAllQuestions();
+}
+
+function removeMsOption(idx, optIdx) {
+  const q = questionsState[idx];
+  if (q.options.length <= 3) return;
+  q.options.splice(optIdx, 1);
+  q.correct_indices = q.correct_indices
+    .filter(i => i !== optIdx)
+    .map(i => (i > optIdx ? i - 1 : i));
+  renderAllQuestions();
+}
+
+// ---------- Question pictures (optional, shown on the host's big screen) ----------
+const MAX_SIDE = 1600;            // longest side after shrinking, in pixels
+const KEEP_BYTES = 1.5 * 1024 * 1024;
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('unreadable')); };
+    img.src = url;
+  });
+}
+function canvasToBlob(canvas, type, quality) {
+  return new Promise(resolve => canvas.toBlob(resolve, type, quality));
+}
+// Shrink big photos in the browser so they upload fast and load quickly on the Pi.
+async function preparePicture(file) {
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+    throw new Error("That isn't a supported picture. Use a JPG, PNG, GIF, or WebP file.");
+  }
+  if (file.type === 'image/gif') return file;              // keep GIF animations as-is
+  const img = await loadImage(file).catch(() => { throw new Error("That picture couldn't be opened."); });
+  const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+  if (scale === 1 && file.size <= KEEP_BYTES) return file;  // already small enough
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  const ctx = canvas.getContext('2d');
+  if (file.type === 'image/png') {
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const png = await canvasToBlob(canvas, 'image/png');
+    if (png && png.size <= 2 * 1024 * 1024) return png;     // keep transparency when it's small
+  }
+  ctx.fillStyle = '#ffffff';                                 // JPEG has no transparency
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return await canvasToBlob(canvas, 'image/jpeg', 0.85);
+}
+
+async function uploadPicture(idx, file, statusEl) {
+  statusEl.textContent = 'Uploading…';
+  statusEl.classList.remove('pic-error');
+  try {
+    const blob = await preparePicture(file);
+    const form = new FormData();
+    form.append('image', blob, file.name);
+    const r = await fetch("{{ url_for('main.upload_image') }}", {method: 'POST', body: form});
+    const d = await r.json().catch(() => ({ok: false, message: 'Upload failed.'}));
+    if (!d.ok) throw new Error(d.message || 'Upload failed.');
+    questionsState[idx].image = d.image;
+    unsavedChanges = true;
+    renderAllQuestions();
+  } catch (err) {
+    statusEl.textContent = err.message || 'Upload failed.';
+    statusEl.classList.add('pic-error');
+  }
+}
+
+function renderPicturePicker(idx) {
+  const q = questionsState[idx];
+  const wrap = document.createElement('div');
+  wrap.className = 'pic-picker';
+
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/png,image/jpeg,image/gif,image/webp';
+  input.className = 'visually-hidden';
+  input.id = `pic${idx}`;
+  const status = document.createElement('p');
+  status.className = 'pic-status';
+  status.setAttribute('aria-live', 'polite');
+  input.onchange = () => { if (input.files[0]) uploadPicture(idx, input.files[0], status); };
+  wrap.appendChild(input);
+
+  if (q.image) {
+    const img = document.createElement('img');
+    img.className = 'pic-preview';
+    img.src = '/images/' + q.image;
+    img.alt = `Picture for question ${idx + 1}`;
+    wrap.appendChild(img);
+    const row = document.createElement('div');
+    row.className = 'pic-actions';
+    const change = document.createElement('label');
+    change.className = 'pic-btn';
+    change.htmlFor = input.id;
+    change.textContent = 'Change picture';
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'pic-btn pic-remove';
+    remove.textContent = 'Remove picture';
+    remove.onclick = () => { q.image = null; unsavedChanges = true; renderAllQuestions(); };
+    row.appendChild(change); row.appendChild(remove);
+    wrap.appendChild(row);
+  } else {
+    const drop = document.createElement('label');
+    drop.className = 'pic-drop';
+    drop.htmlFor = input.id;
+    drop.innerHTML = '<b>+ Add a picture</b> <span>(optional &middot; click or drag one here)</span>';
+    wrap.appendChild(drop);
+  }
+  // Drag and drop works on the whole picture area.
+  wrap.addEventListener('dragover', e => { e.preventDefault(); wrap.classList.add('dragging'); });
+  wrap.addEventListener('dragleave', () => wrap.classList.remove('dragging'));
+  wrap.addEventListener('drop', e => {
+    e.preventDefault(); wrap.classList.remove('dragging');
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) uploadPicture(idx, f, status);
+  });
+  wrap.appendChild(status);
+  return wrap;
+}
+
+function renderAllQuestions() {
+  const container = document.getElementById('questions');
+  container.innerHTML = '';
+  questionsState.forEach((q, idx) => container.appendChild(renderQuestionBlock(idx)));
+}
+
+function renderQuestionBlock(idx) {
+  const q = questionsState[idx];
+  const div = document.createElement('div');
+  div.className = 'q-form';
+
+  const header = document.createElement('label');
+  header.innerText = `Question ${idx + 1}`;
+  div.appendChild(header);
+
+  const textInput = document.createElement('input');
+  textInput.type = 'text';
+  textInput.className = 'qtext';
+  textInput.placeholder = 'Question text';
+  textInput.value = q.text;
+  textInput.oninput = (e) => onTextChange(idx, e.target.value);
+  div.appendChild(textInput);
+
+  div.appendChild(renderPicturePicker(idx));
+
+  const typeLabel = document.createElement('label');
+  typeLabel.innerText = 'Type';
+  div.appendChild(typeLabel);
+
+  const typeSelect = document.createElement('select');
+  typeSelect.className = 'qtype';
+  [['mc', 'Multiple Choice'], ['tf', 'True / False'], ['ms', 'Multi-Select (2-4 correct)']].forEach(([val, label]) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.innerText = label;
+    if (q.type === val) opt.selected = true;
+    typeSelect.appendChild(opt);
+  });
+  typeSelect.onchange = (e) => onTypeChange(idx, e.target.value);
+  div.appendChild(typeSelect);
+
+  const optsWrap = document.createElement('div');
+  optsWrap.className = 'opts-wrap';
+
+  if (q.type === 'mc') {
+    q.options.forEach((val, optIdx) => {
+      const row = document.createElement('div');
+      row.className = 'opt-row';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = `correct${idx}`;
+      radio.checked = q.correct_index === optIdx;
+      radio.onchange = () => onMcCorrectChange(idx, optIdx);
+      const text = document.createElement('input');
+      text.type = 'text';
+      text.className = 'opt';
+      text.placeholder = `Option ${optIdx + 1}`;
+      text.value = val;
+      text.oninput = (e) => onMcOptionChange(idx, optIdx, e.target.value);
+      row.appendChild(radio);
+      row.appendChild(text);
+      if (q.options.length > 2) {
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'opt-remove-btn';
+        removeBtn.innerText = '✕';
+        removeBtn.setAttribute('aria-label', `Remove option ${optIdx + 1}`);
+        removeBtn.onclick = () => removeMcOption(idx, optIdx);
+        row.appendChild(removeBtn);
+      }
+      optsWrap.appendChild(row);
+    });
+    if (q.options.length < 4) {
+      const addOptBtn = document.createElement('button');
+      addOptBtn.type = 'button';
+      addOptBtn.className = 'btn btn-secondary';
+      addOptBtn.innerText = 'Add Option';
+      addOptBtn.onclick = () => addMcOption(idx);
+      optsWrap.appendChild(addOptBtn);
+    }
+    const mcHint = document.createElement('p');
+    mcHint.className = 'muted';
+    mcHint.style.margin = '6px 0 0';
+    mcHint.innerText = `${q.options.length} of 2-4 answers`;
+    optsWrap.appendChild(mcHint);
+  } else if (q.type === 'tf') {
+    q.options.forEach((val, optIdx) => {
+      const row = document.createElement('div');
+      row.className = 'opt-row';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = `correct${idx}`;
+      radio.checked = q.correct_index === optIdx;
+      radio.onchange = () => onMcCorrectChange(idx, optIdx);
+      const span = document.createElement('span');
+      span.style.flex = '1';
+      span.innerText = val;
+      row.appendChild(radio);
+      row.appendChild(span);
+      optsWrap.appendChild(row);
+    });
+  } else if (q.type === 'ms') {
+    q.options.forEach((val, optIdx) => {
+      const row = document.createElement('div');
+      row.className = 'opt-row';
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = q.correct_indices.includes(optIdx);
+      check.onchange = (e) => onMsCheckChange(idx, optIdx, e.target.checked);
+      const text = document.createElement('input');
+      text.type = 'text';
+      text.className = 'opt';
+      text.placeholder = `Option ${optIdx + 1}`;
+      text.value = val;
+      text.oninput = (e) => onMsOptionChange(idx, optIdx, e.target.value);
+      row.appendChild(check);
+      row.appendChild(text);
+      if (q.options.length > 3) {
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'opt-remove-btn';
+        removeBtn.innerText = '✕';
+        removeBtn.onclick = () => removeMsOption(idx, optIdx);
+        row.appendChild(removeBtn);
+      }
+      optsWrap.appendChild(row);
+    });
+    if (q.options.length < 6) {
+      const addOptBtn = document.createElement('button');
+      addOptBtn.type = 'button';
+      addOptBtn.className = 'btn btn-secondary';
+      addOptBtn.innerText = 'Add Option';
+      addOptBtn.onclick = () => addMsOption(idx);
+      optsWrap.appendChild(addOptBtn);
+    }
+    const hint = document.createElement('p');
+    hint.className = 'muted';
+    hint.style.margin = '6px 0 0';
+    hint.innerText = `${q.correct_indices.length} of 2-4 correct answers checked`;
+    optsWrap.appendChild(hint);
+  }
+
+  div.appendChild(optsWrap);
+
+  const removeQBtn = document.createElement('button');
+  removeQBtn.type = 'button';
+  removeQBtn.className = 'btn btn-secondary';
+  removeQBtn.innerText = 'Remove Question';
+  removeQBtn.onclick = () => removeQuestion(idx);
+  div.appendChild(removeQBtn);
+
+  return div;
+}
+
+{% if quiz %}
+const existingQuestions = {{ quiz.questions | tojson }};
+existingQuestions.forEach(q => questionsState.push({
+  text: q.text,
+  type: q.type,
+  options: q.options,
+  correct_index: q.correct_index,
+  correct_indices: q.correct_indices || [],
+  image: q.image || null,
+}));
+renderAllQuestions();
+{% else %}
+addQuestion();
+{% endif %}
+
+function validateQuestions() {
+  for (let i = 0; i < questionsState.length; i++) {
+    const q = questionsState[i];
+    if (!q.text.trim()) return `Question ${i + 1} is missing its text.`;
+    if (q.options.some(o => !o.trim())) return `Question ${i + 1} has a blank answer option.`;
+    if (q.type === 'mc' && (q.options.length < 2 || q.options.length > 4)) {
+      return `Question ${i + 1} (multiple choice) needs 2 to 4 answers.`;
+    }
+    if (q.type === 'ms') {
+      if (q.correct_indices.length < 2 || q.correct_indices.length > 4) {
+        return `Question ${i + 1} (multi-select) needs 2-4 correct answers checked.`;
+      }
+    } else {
+      if (q.correct_index === null || q.correct_index === undefined) {
+        return `Question ${i + 1} needs a correct answer selected.`;
+      }
+    }
+  }
+  return null;
+}
+
+function saveQuiz() {
+  const name = document.getElementById('quizName').value.trim();
+  const msg = document.getElementById('saveMsg');
+
+  if (!name || questionsState.length === 0) {
+    msg.style.display = 'block';
+    msg.innerText = 'Add a quiz name and at least one question.';
+    return;
+  }
+  const error = validateQuestions();
+  if (error) {
+    msg.style.display = 'block';
+    msg.innerText = error;
+    return;
+  }
+
+  const questions = questionsState.map(q => ({
+    text: q.text.trim(),
+    type: q.type,
+    options: q.options.map(o => o.trim()),
+    correct_index: q.type === 'ms' ? null : q.correct_index,
+    correct_indices: q.type === 'ms' ? q.correct_indices : null,
+    image: q.image || null,
+  }));
+
+  fetch(window.location.pathname, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name, questions})
+  }).then(r => r.json()).then(d => {
+    if (d.ok) {
+      window.location = "{{ url_for('main.create_menu') }}";
+    } else {
+      msg.style.display = 'block';
+      msg.innerText = d.message || 'Could not save quiz.';
+    }
+  });
+}
+
+function removeQuiz(id) {
+  if (!confirm('Delete this quiz?')) return;
+  fetch('/create/delete/' + id, {method: 'POST'}).then(() => {
+    window.location = "{{ url_for('main.edit_select') }}";
+  });
+}
+</script>
+{% endblock %}

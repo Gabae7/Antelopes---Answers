@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block mascot %}hidden{% endblock %}
+{% block content %}
+<h2 class="subtitle">Edit a quiz</h2>
+{% set list_endpoint = 'main.edit_quiz' %}
+{% set empty_message = 'No quizzes yet.' %}
+{% include "_quiz_list.html" %}
+<a class="btn btn-secondary" href="{{ url_for('main.create_menu') }}">Back</a>
+{% endblock %}

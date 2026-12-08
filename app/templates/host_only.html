@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block mascot %}idle{% endblock %}
+{% block bubble %}Players can join from here!{% endblock %}
+{% block content %}
+<h2 class="subtitle">Host only</h2>
+<p class="muted">Making, editing, and hosting quizzes only works on the computer that's running the game.</p>
+<p class="muted">Here to play? Join with the room code on the big screen.</p>
+<a class="btn" href="{{ url_for('main.join_page') }}">Join a Game</a>
+<a class="btn btn-secondary" href="{{ url_for('main.title') }}">Home</a>
+{% endblock %}

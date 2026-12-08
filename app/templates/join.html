@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block mascot %}hidden{% endblock %}
+{% block content %}
+<h2 class="subtitle">Join</h2>
+<div id="err" class="error" style="display:none;"></div>
+<input id="code" placeholder="Insert Room Code" maxlength="5" inputmode="numeric" autocomplete="off" value="{{ prefill_code }}">
+<input id="name" placeholder="Your Name" maxlength="20" autocomplete="off">
+
+<label style="margin-top:4px;">Choose your avatar</label>
+<div class="avatar-grid" id="avatarGrid">
+  {% for a in avatars %}
+  <img class="avatar-option{% if loop.first %} selected{% endif %}"
+       src="{{ url_for('static', filename='avatars/' ~ a ~ '.png') }}"
+       data-avatar="{{ a }}" onclick="pickAvatar(this)">
+  {% endfor %}
+</div>
+
+<button class="btn" onclick="goJoin()">Join</button>
+<a class="btn btn-secondary" href="{{ url_for('main.play_menu') }}">Back</a>
+<p class="muted howto-link">New here? <a href="{{ url_for('main.how_to_play', **{'from': 'join', 'code': prefill_code or None}) }}">How to play</a></p>
+{% endblock %}
+{% block scripts %}
+<script>
+let selectedAvatar = document.querySelector('.avatar-option.selected').dataset.avatar;
+
+function pickAvatar(img) {
+  document.querySelectorAll('.avatar-option').forEach(el => el.classList.remove('selected'));
+  img.classList.add('selected');
+  selectedAvatar = img.dataset.avatar;
+}
+
+async function goJoin() {
+  const code = document.getElementById('code').value.trim();
+  const name = document.getElementById('name').value.trim() || 'Player';
+  const err = document.getElementById('err');
+  if (!code) {
+    err.style.display = 'block';
+    err.innerText = 'Enter a room code.';
+    return;
+  }
+  // Blocked names (see name_filter/ in the project folder) can't join.
+  try {
+    const r = await (await fetch('/play/check-name?name=' + encodeURIComponent(name))).json();
+    if (!r.ok) {
+      err.style.display = 'block';
+      err.innerText = r.message;
+      document.getElementById('name').focus();
+      document.getElementById('name').select();
+      return;
+    }
+  } catch (e) { /* server busy: it checks again when joining */ }
+  const url = '/game/player/' + encodeURIComponent(code)
+    + '?name=' + encodeURIComponent(name)
+    + '&avatar=' + encodeURIComponent(selectedAvatar);
+  window.location = url;
+}
+document.getElementById('code').addEventListener('keydown', e => { if (e.key === 'Enter') goJoin(); });
+document.getElementById('name').addEventListener('keydown', e => { if (e.key === 'Enter') goJoin(); });
+// Arrived via QR code with the room code filled in: jump straight to the name box.
+if (document.getElementById('code').value) document.getElementById('name').focus();
+</script>
+{% endblock %}

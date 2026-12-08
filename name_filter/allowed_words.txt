@@ -1,0 +1,9 @@
+# Exceptions: words that are on the blocked lists but are fine as names.
+# One per line. A name made only of allowed words (plus normal words) can join.
+#
+# For example, "wang" is a very common surname but it's on the downloaded
+# word list, so it's allowed here. Add real names that get blocked by mistake
+# (for example: dick, weiner).
+#
+# Lines starting with # are ignored. Not case-sensitive. Changes apply right away.
+wang

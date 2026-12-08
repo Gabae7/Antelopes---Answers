@@ -1,0 +1,9 @@
+# Normalize line endings in the repo; Git converts them for each computer.
+* text=auto
+
+# Binary files: never change these
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.db binary

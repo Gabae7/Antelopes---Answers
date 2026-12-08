@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+data/quizzes.db
+.idea/
+data/images/
+build/
+dist/
+tools/cloudflared*
+
+# Local files that stay on each computer (not part of the repo)
+data/
+*.log
+*.spec
+.DS_Store
+Thumbs.db
+desktop.ini

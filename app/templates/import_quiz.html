@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block mascot %}{% if errors %}sad{% else %}idle{% endif %}{% endblock %}
+{% block content %}
+<h2 class="subtitle">Import Quiz</h2>
+
+{% if errors %}
+<div class="error error-list" role="alert">
+  <strong>Nothing was imported. Please fix {{ 'this' if errors|length == 1 else 'these' }} and try again:</strong>
+  <ul>
+    {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% if confirm %}
+{# A Kahoot PDF had questions that can't come in as-is: ask before importing. #}
+<div class="card import-warn" role="alert">
+  <strong>Some questions need your OK</strong>
+  <ul>
+    {% for w in confirm.warnings %}<li>{{ w }}</li>{% endfor %}
+  </ul>
+  <p>{{ confirm.count }} question{{ '' if confirm.count == 1 else 's' }} will be imported. Do you still want to continue?</p>
+  <form method="post" action="{{ url_for('main.import_quiz_confirm') }}">
+    <input type="hidden" name="questions" value="{{ confirm.questions }}">
+    <label for="cname">Quiz name</label>
+    <input id="cname" name="name" maxlength="100" value="{{ name }}" autocomplete="off">
+    <button class="btn" type="submit">Continue import</button>
+  </form>
+  <a class="btn btn-secondary" href="{{ url_for('main.import_quiz') }}">Cancel</a>
+</div>
+{% else %}
+<form method="post" enctype="multipart/form-data" id="importForm">
+  <label for="file">CSV or Kahoot PDF file</label>
+  <input type="file" id="file" name="file" accept=".csv,text/csv,.pdf,application/pdf" required class="visually-hidden">
+  <label class="file-pick" for="file">
+    <span id="fileLabel">Choose a .csv or .pdf file&hellip;</span>
+  </label>
+
+  <label for="name">Quiz name</label>
+  <input id="name" name="name" maxlength="100" value="{{ name }}" placeholder="Uses the file or kahoot name if left blank" autocomplete="off">
+
+  <button class="btn" type="submit" id="importBtn">Import</button>
+  <p class="muted import-busy" id="importBusy" hidden role="status">Reading your PDF&hellip; this can take up to a minute for big quizzes.</p>
+</form>
+
+<details class="card csv-help">
+  <summary>How to import from Kahoot</summary>
+  <ol>
+    <li>On <b>create.kahoot.it</b>, open your kahoot so its details page shows every question with its answers.</li>
+    <li>Print the page (<b>Ctrl+P</b>) and choose <b>Save as PDF</b> or <b>Microsoft Print to PDF</b>.</li>
+    <li>Choose that PDF above and press <b>Import</b>. The questions, correct answers, and pictures come in.</li>
+  </ol>
+  <ul>
+    <li><b>Quiz</b> and <b>True or false</b> questions are imported. A Quiz question with more than one
+      correct answer becomes <b>Select All That Apply</b>.</li>
+    <li>Other Kahoot types (Puzzle, Poll, Type answer, Slider, ...) can't be played here. You'll see a list
+      and can choose to import the rest or cancel.</li>
+    <li>If the PDF is pictures only, the words are read by text recognition, so check the quiz in the
+      editor afterward for any misread words.</li>
+  </ul>
+</details>
+
+<details class="card csv-help">
+  <summary>How to set up the CSV</summary>
+  <p>One row per question, in this column order (a header row is optional):</p>
+  <div class="csv-cols">Question, Type, Answer 1, Answer 2, Answer 3, Answer 4, Answer 5, Answer 6, Correct</div>
+  <ul>
+    <li><b>Type:</b> <code>MC</code> multiple choice (2&ndash;4 answers),
+      <code>TF</code> true/false, or <code>MS</code> multi-select (3&ndash;6 answers).</li>
+    <li><b>Correct:</b> the answer number, like <code>2</code>. For multi-select, list 2&ndash;4 numbers,
+      like <code>1, 3, 5</code>. True/False can use <code>True</code> or <code>False</code>.</li>
+    <li>Leave unused answer columns blank. True/False answer columns can be left blank.</li>
+    <li>Tip: export a quiz from its edit screen to get a ready-made example.</li>
+  </ul>
+  <p>Example:</p>
+  <pre class="csv-example">Question,Type,Answer 1,Answer 2,Answer 3,Answer 4,Answer 5,Answer 6,Correct
+Fastest land mammal in North America?,MC,Bison,Pronghorn,Coyote,Elk,,,2
+Saguaros grow naturally in Arizona.,TF,,,,,,,True
+Found in the Sonoran Desert?,MS,Saguaro,Polar bear,Gila monster,Penguin,Javelina,,"1, 3, 5"</pre>
+  <p class="muted">In Excel: File &gt; Save As &gt; CSV UTF-8. In Google Sheets: File &gt; Download &gt; CSV.</p>
+</details>
+
+<a class="btn btn-secondary" href="{{ url_for('main.create_menu') }}">Back</a>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const fileInput = document.getElementById('file');
+const nameInput = document.getElementById('name');
+if (fileInput) {
+  fileInput.addEventListener('change', () => {
+    const f = fileInput.files[0];
+    document.getElementById('fileLabel').textContent = f ? f.name : 'Choose a .csv or .pdf file…';
+    // Suggest the file name as the quiz name for a CSV, unless one was typed already.
+    // (A Kahoot PDF uses the kahoot's own title when the name is left blank.)
+    if (f && /\.csv$/i.test(f.name) && !nameInput.value.trim()) nameInput.value = f.name.replace(/\.csv$/i, '');
+  });
+  document.getElementById('importForm').addEventListener('submit', () => {
+    const f = fileInput.files[0];
+    if (f && /\.pdf$/i.test(f.name)) {
+      document.getElementById('importBusy').hidden = false;
+      const b = document.getElementById('importBtn');
+      setTimeout(() => { b.disabled = true; b.textContent = 'Reading PDF…'; }, 0);   // after the form is sent
+    }
+  });
+}
+</script>
+{% endblock %}

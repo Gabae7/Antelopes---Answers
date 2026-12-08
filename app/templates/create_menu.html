@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="subtitle">Create</h2>
+<a class="btn" href="{{ url_for('main.create_new') }}">Create Quiz</a>
+<a class="btn" href="{{ url_for('main.edit_select') }}">Edit Quiz</a>
+<a class="btn" href="{{ url_for('main.import_quiz') }}">Import Quiz (CSV / Kahoot)</a>
+<a class="btn btn-secondary" href="{{ url_for('main.title') }}">Back</a>
+{% endblock %}

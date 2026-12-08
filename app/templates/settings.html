@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="subtitle">Settings</h2>
+<div class="card">
+  <label>Color</label>
+  <select>
+    <option>GCU Purple (default)</option>
+  </select>
+  <label>Theme</label>
+  <select id="themeSelect" onchange="setTheme(this.value)">
+    <option value="light">Light</option>
+    <option value="dark">Dark</option>
+  </select>
+  <label>Sound</label>
+  {% if is_host_device %}
+  <label class="check-row"><input type="checkbox" id="soundOn"> Music and sound effects on</label>
+  <label for="musicVol">Music volume</label>
+  <div class="vol-row"><input type="range" id="musicVol" min="0" max="100" step="5"><output id="musicOut"></output></div>
+  <label for="sfxVol">Sound effects volume</label>
+  <div class="vol-row"><input type="range" id="sfxVol" min="0" max="100" step="5"><output id="sfxOut"></output></div>
+  <button type="button" class="pic-btn" id="testSound">Play a test sound</button>
+  {% else %}
+  <p class="muted" style="text-align:left;">Music and sound effects play from the host's computer.</p>
+  {% endif %}
+</div>
+<a class="btn" href="{{ url_for('main.title') }}">Back</a>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var sel = document.getElementById('themeSelect');
+  var saved = 'light';
+  try {
+    saved = localStorage.getItem('aaa-theme') || 'light';
+  } catch (e) {}
+  sel.value = saved;
+})();
+
+// ---- sound settings (saved in this browser; see static/js/sound.js)
+(function () {
+  var S = window.AAA && AAA.sound, on = document.getElementById('soundOn');
+  if (!S || !S.enabled || !on) return;
+  on.checked = !S.isMuted();
+  on.addEventListener('change', function () { S.setMuted(!on.checked); if (on.checked) S.music('menu'); });
+  window.addEventListener('aaa-sound-change', function () { on.checked = !S.isMuted(); });
+  [['music', 'musicVol', 'musicOut'], ['sfx', 'sfxVol', 'sfxOut']].forEach(function (x) {
+    var slider = document.getElementById(x[1]), out = document.getElementById(x[2]);
+    slider.value = Math.round(S.getVolume(x[0]) * 100); out.textContent = slider.value + '%';
+    slider.addEventListener('input', function () { S.setVolume(x[0], slider.value / 100); out.textContent = slider.value + '%'; });
+  });
+  document.getElementById('testSound').addEventListener('click', function () { S.sfx('fanfare'); });
+})();
+
+function setTheme(value) {
+  try {
+    localStorage.setItem('aaa-theme', value);
+  } catch (e) {}
+  if (value === 'dark') {
+    document.documentElement.setAttribute('data-theme', 'dark');
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,314 @@
+{% extends "base.html" %}
+{% block music %}none{% endblock %}
+{% block mascot %}idle{% endblock %}
+{% block bubble %}Waiting for the host&hellip;{% endblock %}
+{% block content %}
+<div id="err" class="error" style="display:none;"></div>
+
+<div id="kicked" hidden>
+  <h2 class="subtitle">Removed from game</h2>
+  <p class="muted" id="kickedMsg">The host removed you from this game.</p>
+  <a class="btn" href="{{ url_for('main.title') }}">Back to Home</a>
+</div>
+
+<div id="lobby">
+  <img class="avatar-large" src="{{ url_for('static', filename='avatars/' ~ avatar ~ '.png') }}">
+  <h2 class="subtitle">You're in!</h2>
+  <p class="muted">Waiting for the host to start&hellip;</p>
+</div>
+
+<div id="back" style="display:none;">
+  <h2 class="subtitle">You're back!</h2>
+  <p class="muted" id="backMsg">You'll join in on the next question.</p>
+  <div class="back-score">Score: <b id="backScore">0</b></div>
+</div>
+
+<div id="question" style="display:none;">
+  <div class="timer" id="timer"></div>
+  <div class="q-type-tag" id="qtype"></div>
+  <div class="q-announce" id="qAnnounce" hidden></div>
+  <h2 class="subtitle question-text" id="qtext"></h2>
+  <p class="muted" id="qhint" style="display:none;">Select all that apply, then press Submit</p>
+  <div class="answer-grid" id="qoptions"></div>
+</div>
+
+<div id="waiting" style="display:none;">
+  <h2 class="subtitle">Answer submitted!</h2>
+  <p class="muted">Waiting for other players&hellip;</p>
+</div>
+
+<div id="reveal" style="display:none;">
+  <h2 class="subtitle" id="revealText"></h2>
+  <div id="myScore"></div>
+  <div class="rx-panel" id="revealRx" hidden></div>
+</div>
+
+<div id="gameover" style="display:none;">
+  <h1 class="title" style="margin-top:0;">Results</h1>
+  <div class="rx-panel" id="finalRx" hidden></div>
+  <div id="finalScores"></div>
+  <a class="btn" href="{{ url_for('main.title') }}">Home</a>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/reactions.js') }}"></script>
+<script>
+const code = "{{ code }}";
+const myName = "{{ name }}";
+const myAvatarFile = "{{ avatar }}";
+const socket = io();
+let myPid = null;             // our id in this game (names can repeat)
+let myAnswer = null;          // int for mc/tf, array for ms
+let currentQuestionType = 'mc';
+let msSelected = new Set();
+let lastScore = 0;            // used to show points earned this question
+
+function avatarUrl(name) {
+  return "/static/avatars/" + name + ".png";
+}
+
+// A random id saved on this phone, so if the player leaves (switches apps,
+// locks the phone, closes the tab) they can come back with their score.
+const myToken = (() => {
+  const key = 'aaa-token-' + code;
+  try {
+    let t = localStorage.getItem(key);
+    if (!t) { t = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem(key, t); }
+    return t;
+  } catch (e) { return String(Math.random()).slice(2) + Date.now(); }
+})();
+
+socket.on('connect', () => socket.emit('player_join', {code, name: myName, avatar: myAvatarFile, token: myToken}));
+
+// Off screen for more than a few seconds = out of the game until they come back.
+document.addEventListener('visibilitychange', () => {
+  if (!socket.connected) return;
+  socket.emit(document.hidden ? 'player_away' : 'player_back', {code});
+});
+
+const SCREENS = ['lobby', 'back', 'question', 'waiting', 'reveal', 'gameover'];
+function showOnly(id) { SCREENS.forEach(s => { document.getElementById(s).style.display = s === id ? 'block' : 'none'; }); }
+function showBack(state, score) {
+  clearInterval(timerInterval);
+  document.getElementById('backScore').textContent = (score || 0).toLocaleString();
+  document.getElementById('backMsg').textContent = state === 'reveal'
+    ? 'Get ready for the next question.' : "You'll join in on the next question.";
+  showOnly('back');
+  AAA.mascot('idle', 'Welcome back!');
+}
+socket.on('answer_refused', () => showBack('question', lastScore));
+
+socket.on('kicked', (d) => {
+  socket.disconnect();                       // don't rejoin automatically on reconnect
+  document.querySelectorAll('.screen > div').forEach(el => { if (el.id !== 'kicked') el.style.display = 'none'; });
+  document.getElementById('kickedMsg').textContent = d.message || 'The host removed you from this game.';
+  document.getElementById('kicked').hidden = false;
+  AAA.mascot('sad', 'Maybe next time!');
+});
+
+socket.on('join_result', (r) => {
+  if (r.ok) {
+    myPid = r.pid;
+    if (typeof r.score === 'number') lastScore = r.score;
+    if (r.game_over) { showGameOver(r.game_over); return; }
+    if (r.rejoined && r.state === 'lobby') { showOnly('lobby'); AAA.mascot('idle', 'Waiting for the host\u2026'); }
+    else if (r.rejoined && (r.sit_out || r.state === 'reveal')) showBack(r.state, r.score);
+    return;
+  }
+  if (!r.ok) {
+    const err = document.getElementById('err');
+    err.style.display = 'block';
+    err.innerText = r.message;
+    document.getElementById('lobby').style.display = 'none';
+    if (r.bad_name) {
+      err.insertAdjacentHTML('afterend', `<a class="btn" href="/play/join?code=${encodeURIComponent(code)}">Pick another name</a>`);
+      AAA.mascot('sad', 'Let\'s try a different name.');
+    } else {
+      AAA.mascot('sad', 'Uh oh! Check the room code.');
+    }
+  }
+});
+
+let timerInterval, announceTimer;
+function endAnnounce() {
+  clearTimeout(announceTimer);
+  document.getElementById('question').classList.remove('announcing');
+  document.getElementById('qAnnounce').hidden = true;
+}
+
+socket.on('question_intro', (q) => {
+  myAnswer = null;
+  msSelected = new Set();
+  currentQuestionType = q.type;
+  clearInterval(timerInterval);
+  AAA.mascot('hidden');
+  showOnly('question');
+  document.getElementById('qtext').innerText = q.text;
+  document.getElementById('qhint').style.display = q.type === 'ms' ? 'block' : 'none';
+  document.getElementById('qoptions').innerHTML = '<p class="muted">Get ready&hellip;</p>';
+  document.getElementById('timer').innerText = '';
+  // The mascot announces the question type first, then the question shows.
+  document.getElementById('qtype').textContent = AAA.questionType(q.type).name;
+  AAA.announceQuestionType(document.getElementById('qAnnounce'), q.type);
+  clearTimeout(announceTimer);
+  document.getElementById('qAnnounce').hidden = false;
+  document.getElementById('question').classList.add('announcing');
+  announceTimer = setTimeout(endAnnounce, (q.announce_seconds || 0) * 1000);
+});
+
+socket.on('question_options', (q) => {
+  endAnnounce();
+  currentQuestionType = q.type;
+  document.getElementById('qoptions').className = `answer-grid n${q.options.length}`;
+  if (q.type === 'ms') {
+    document.getElementById('qoptions').innerHTML =
+      q.options.map((o, i) => `<div class="answer c${i % 6 + 1}" data-i="${i}" onclick="toggleMsOption(${i})">${AAA.answerShape(i, q.type)}<span class="answer-text">${escapeHtml(o)}</span></div>`).join('')
+      + `<button class="btn ms-submit-btn" onclick="submitMsAnswer()">Submit</button>`;
+  } else {
+    document.getElementById('qoptions').innerHTML =
+      q.options.map((o, i) => `<div class="answer c${i % 6 + 1}" onclick="answer(${i})">${AAA.answerShape(i, q.type)}<span class="answer-text">${escapeHtml(o)}</span></div>`).join('');
+  }
+
+  let remaining = q.seconds;
+  document.getElementById('timer').innerText = remaining + 's';
+  clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    remaining--;
+    document.getElementById('timer').innerText = Math.max(remaining, 0) + 's';
+    if (remaining <= 0) clearInterval(timerInterval);
+  }, 1000);
+});
+
+function toggleMsOption(i) {
+  if (myAnswer !== null) return;
+  const el = document.querySelector(`.answer[data-i="${i}"]`);
+  if (msSelected.has(i)) {
+    msSelected.delete(i);
+    el.classList.remove('selected');
+  } else {
+    msSelected.add(i);
+    el.classList.add('selected');
+  }
+}
+
+function submitMsAnswer() {
+  if (myAnswer !== null) return;
+  myAnswer = Array.from(msSelected);
+  socket.emit('submit_answer', {code, answer_indices: myAnswer});
+  document.getElementById('question').style.display = 'none';
+  document.getElementById('waiting').style.display = 'block';
+  AAA.mascot('idle', 'Answer locked in!');
+}
+
+function answer(i) {
+  if (myAnswer !== null) return;
+  myAnswer = i;
+  document.querySelectorAll('.answer').forEach((el, idx) => el.classList.toggle('selected', idx === i));
+  socket.emit('submit_answer', {code, answer_index: i});
+  document.getElementById('question').style.display = 'none';
+  document.getElementById('waiting').style.display = 'block';
+  AAA.mascot('idle', 'Answer locked in!');
+}
+
+socket.on('reveal', (d) => {
+  if (document.getElementById('back').style.display === 'block') {   // sat this question out
+    document.getElementById('backMsg').textContent = 'Get ready for the next question.';
+    return;
+  }
+  clearInterval(timerInterval);
+  document.getElementById('waiting').style.display = 'none';
+  document.getElementById('question').style.display = 'none';
+  document.getElementById('reveal').style.display = 'block';
+  const me = d.leaderboard.find(p => p.pid === myPid);
+
+  let resultText;
+  if (currentQuestionType === 'ms') {
+    const correctSet = new Set(d.correct_indices || []);
+    const mySet = new Set(Array.isArray(myAnswer) ? myAnswer : []);
+    if (mySet.size === 0) {
+      resultText = "Time's up!";
+    } else {
+      const truePositives = [...mySet].filter(i => correctSet.has(i)).length;
+      const falsePositives = [...mySet].filter(i => !correctSet.has(i)).length;
+      if (truePositives === correctSet.size && falsePositives === 0) {
+        resultText = 'Correct!';
+      } else if (truePositives > 0 && falsePositives === 0) {
+        resultText = 'Partially correct!';
+      } else {
+        resultText = 'Not quite!';
+      }
+    }
+  } else {
+    resultText = myAnswer === null ? "Time's up!" : (myAnswer === d.correct_index ? 'Correct!' : 'Not quite!');
+  }
+  document.getElementById('revealText').innerText = resultText;
+
+  // Mascot reaction: cheer with points earned, or a sad face.
+  const earned = me ? me.score - lastScore : 0;
+  if (me) lastScore = me.score;
+  if (resultText === 'Correct!' || resultText === 'Partially correct!') {
+    AAA.mascot('cheer', earned > 0 ? `+${earned} points!` : 'Nice one!');
+  } else if (resultText === "Time's up!") {
+    AAA.mascot('sad', 'Too slow! Be quicker next time.');
+  } else {
+    AAA.mascot('sad', "So close! Next one's yours.");
+  }
+
+  document.getElementById('myScore').innerHTML = me
+    ? `<div class="leaderboard-row"><span class="leaderboard-left"><img class="avatar-small" src="${avatarUrl(me.avatar)}">${escapeHtml(me.name)}</span><span>${me.score}</span></div>`
+    : '';
+  showReactions(document.getElementById('revealRx'), d.react);
+});
+
+socket.on('game_over', (d) => showGameOver(d));
+function showGameOver(d) {
+  clearInterval(timerInterval);
+  showOnly('gameover');
+  showReactions(document.getElementById('finalRx'), d.react);
+  const place = d.leaderboard.findIndex(p => p.pid === myPid) + 1;
+  if (place === 1) AAA.mascot('cheer', 'You won! 1st place!');
+  else if (place > 1 && place <= 3) AAA.mascot('cheer', `You placed #${place}!`);
+  else AAA.mascot('idle', place > 0 ? `Good game! You placed #${place}.` : 'Good game!');
+  document.getElementById('finalScores').innerHTML = d.leaderboard.map((p, i) => `
+    <div class="leaderboard-row">
+      <span class="leaderboard-left"><span class="pos-badge">${i + 1}</span><img class="avatar-small" src="${avatarUrl(p.avatar)}">${escapeHtml(p.name)}</span>
+      <span>${p.score}</span>
+    </div>
+  `).join('');
+}
+
+// ---- Reactions: one per screen (question results, final results), sent to the big screen.
+function showReactions(panel, allowed) {
+  document.querySelectorAll('.rx-panel').forEach(p => { p.hidden = true; p.innerHTML = ''; });
+  if (!allowed) return;
+  panel.innerHTML = '<p class="rx-label">Send a reaction</p><div class="rx-buttons"></div><p class="rx-sent" role="status"></p>';
+  const box = panel.querySelector('.rx-buttons');
+  AAA.reactions.list.forEach(r => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'rx-btn'; b.setAttribute('aria-label', 'React: ' + r.name); b.title = r.name;
+    const c = document.createElement('canvas'); AAA.reactions.draw(c, r.id); b.appendChild(c);
+    b.addEventListener('click', () => {
+      if (box.classList.contains('done')) return;
+      box.classList.add('done'); b.classList.add('picked');
+      box.querySelectorAll('.rx-btn').forEach(x => { x.disabled = true; });
+      panel.querySelector('.rx-sent').textContent = 'Sent!';
+      socket.emit('send_reaction', {code, reaction: r.id});
+    });
+    box.appendChild(b);
+  });
+  panel.hidden = false;
+}
+socket.on('reaction_result', (r) => {
+  if (!r.ok) document.querySelectorAll('.rx-panel:not([hidden]) .rx-sent').forEach(el => { el.textContent = 'That one didn\u2019t go through.'; });
+});
+socket.on('question_intro', () => showReactions(null, false));
+
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.innerText = s;
+  return d.innerHTML;
+}
+</script>
+{% endblock %}

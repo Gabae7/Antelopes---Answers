@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  (function () {
+    try {
+      if (localStorage.getItem('aaa-theme') === 'dark') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    } catch (e) {}
+  })();
+</script>
+<title>{% block title %}Antelopes &amp; Answers{% endblock %}</title>
+<link rel="preload" href="{{ url_for('static', filename='fonts/PressStart2P.woff2') }}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+{#- Pages can override these blocks to choose the mascot's starting state:
+    mascot = idle | cheer | sad | hidden, bubble = speech bubble text.
+    music = menu | game | board | results | none (see static/js/sound.js).
+    Sound only plays on the host's computer (data-audio="on"). -#}
+<body data-mascot="{% block mascot %}idle{% endblock %}" data-bubble="{% block bubble %}{% endblock %}"
+      data-music="{% block music %}menu{% endblock %}" data-audio="{{ 'on' if is_host_device else 'off' }}">
+<canvas id="aaa-scene" aria-hidden="true"></canvas>
+<canvas id="aaa-mascot" width="20" height="24" aria-hidden="true"></canvas>
+<div id="aaa-bubble" aria-live="polite"></div>
+{% if is_host_device %}
+<button type="button" id="aaa-mute" hidden aria-pressed="false" aria-label="Mute music and sounds">
+  <svg class="spk-on" viewBox="0 0 12 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M0 3h2v4H0zM2 3h1V2h1V1h1V0h1v10H5V9H4V8H3V7H2zM8 3h1v4H8zM10 1h1v1h1v6h-1v1h-1V8h1V2h-1z"/></svg>
+  <svg class="spk-off" viewBox="0 0 12 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M0 3h2v4H0zM2 3h1V2h1V1h1V0h1v10H5V9H4V8H3V7H2zM8 3h1v1h1v1h1V4h1V3h-1v1h-1V3H9zM8 6h1v1h1V6h1v1h1v1h-1V7h-1v1H9V7H8z"/></svg>
+</button>
+{% endif %}
+<div class="screen">
+{% block content %}{% endblock %}
+</div>
+<script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+<script src="{{ url_for('static', filename='js/shapes.js') }}"></script>
+{% if is_host_device %}<script src="{{ url_for('static', filename='js/chiptune.js') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='js/sound.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

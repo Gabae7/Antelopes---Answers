@@ -1,0 +1,13 @@
+# Extra words players can't use in their names (one per line).
+#
+# These are added ON TOP of the ~900-word list that comes with the
+# better-profanity package. They're matched as whole words, and leetspeak is
+# caught too (adding "butt" also blocks "8utt" and "BuTT").
+# Names written together are split up first, so "BigButt",
+# "big_butt" and "big.butt" are all checked as "big butt".
+#
+# Lines starting with # are ignored. Not case-sensitive. Changes apply right
+# away, no restart needed.
+#
+# Example (remove the # to turn it on):
+# butt

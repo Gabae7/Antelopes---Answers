@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}How to Play &middot; Antelopes &amp; Answers{% endblock %}
+{% block mascot %}hidden{% endblock %}
+{% block content %}
+<h2 class="subtitle">How to Play</h2>
+<p class="muted howto-intro">Answer questions on your phone, fast and right, to race to the top of the scoreboard.</p>
+
+<ol class="howto-steps">
+
+  <li class="card howto-step">
+    <h3><span class="pos-badge">1</span> Join the game</h3>
+    <p>Scan the <b>QR code</b> on the big screen with your phone's camera, or open the link shown there.
+       Scanning fills in the room code for you. Otherwise, type the <b>5-digit room code</b>, then your name.</p>
+    <div class="howto-pic mock-phone" aria-hidden="true">
+      <div class="mock-input">48213</div>
+      <div class="mock-input mock-placeholder">Your Name</div>
+    </div>
+  </li>
+
+  <li class="card howto-step">
+    <h3><span class="pos-badge">2</span> Pick an avatar</h3>
+    <p>Tap the antelope you want to be. There are {{ avatar_count }} to choose from, and your avatar shows up next to your name on the big screen.</p>
+    <div class="howto-pic howto-avatars" aria-hidden="true">
+      {% for a in sample_avatars %}
+      <img class="avatar-option{% if loop.index == 3 %} selected{% endif %}" src="{{ url_for('static', filename='avatars/' ~ a ~ '.png') }}" alt="">
+      {% endfor %}
+    </div>
+  </li>
+
+  <li class="card howto-step">
+    <h3><span class="pos-badge">3</span> Wait for the host</h3>
+    <p>Once you see <b>"You're in!"</b>, you're all set. The game starts when the host presses Start.</p>
+    <div class="howto-pic howto-mascots" aria-hidden="true">
+      <figure><canvas class="howto-mascot" data-mood="idle"></canvas><figcaption class="speech">Waiting for the host&hellip;</figcaption></figure>
+    </div>
+  </li>
+
+  <li class="card howto-step">
+    <h3><span class="pos-badge">4</span> Read, then answer</h3>
+    <p>First the antelope tells you what kind of question is coming: <b>Multiple Choice</b>, <b>True or False</b>, or <b>Select All</b>.
+       Including that, each question appears by itself for <b>{{ read_seconds }} seconds</b> so everyone can read it.
+       Then the answers pop up and you have <b>{{ answer_seconds }} seconds</b> to pick one.</p>
+    <p>Every answer has its own <b>color and shape</b>, matching the big screen, so you can spot "the blue triangle" at a glance.
+       Tap once and your answer is locked in, so choose carefully!</p>
+    <div class="howto-pic" aria-hidden="true">
+      <div class="timer">{{ answer_seconds }}s</div>
+      <div class="answer-grid mini-grid">
+        <div class="answer c1" data-shape="0"><span class="answer-text">Bison</span></div>
+        <div class="answer c2" data-shape="1"><span class="answer-text">Pronghorn</span></div>
+        <div class="answer c3" data-shape="2"><span class="answer-text">Coyote</span></div>
+        <div class="answer c4" data-shape="3"><span class="answer-text">Elk</span></div>
+      </div>
+    </div>
+  </li>
+
+  <li class="card howto-step">
+    <h3><span class="pos-badge">5</span> Know the question types</h3>
+    <div class="howto-types">
+      <div>
+        <h4>Multiple choice</h4>
+        <p>Two to four answers, one is right. Tap it.</p>
+      </div>
+      <div>
+        <h4>True or False</h4>
+        <p>Tap the <b>check</b> for True or the <b>X</b> for False.</p>
+        <div class="answer-grid mini-grid" aria-hidden="true">
+          <div class="answer c1" data-shape="0" data-type="tf"><span class="answer-text">True</span></div>
+          <div class="answer c2" data-shape="1" data-type="tf"><span class="answer-text">False</span></div>
+        </div>
+      </div>
+      <div>
+        <h4>Select all that apply</h4>
+        <p>More than one answer is right. Tap <b>every</b> answer you think is correct (they get a check mark), then press <b>Submit</b>.
+           Tap one again to un-pick it before you submit.</p>
+        <div class="answer-grid mini-grid" aria-hidden="true">
+          <div class="answer c1 selected" data-shape="0"><span class="answer-text">Saguaro</span></div>
+          <div class="answer c2" data-shape="1"><span class="answer-text">Polar bear</span></div>
+          <div class="answer c3 selected" data-shape="2"><span class="answer-text">Gila monster</span></div>
+          <div class="answer c4" data-shape="3"><span class="answer-text">Penguin</span></div>
+          <div class="btn ms-submit-btn mini-submit">Submit</div>
+        </div>
+      </div>
+    </div>
+  </li>
+
+  <li class="card howto-step">
+    <h3><span class="pos-badge">6</span> Score points</h3>
+    <p>A right answer is worth <b>{{ base_points }} points</b>, plus a <b>speed bonus</b>. The faster you answer, the more you get, up to <b>{{ max_points }}</b> in total.
+       A wrong answer, or no answer before time runs out, scores 0.</p>
+    <div class="howto-pic howto-points" aria-hidden="true">
+      <div class="pts-row"><span>Right in {{ fast_seconds }}s</span><span class="pts-bar"><span style="width: {{ (fast_points / max_points * 100)|round }}%"></span></span><b>{{ fast_points }}</b></div>
+      <div class="pts-row"><span>Right in {{ slow_seconds }}s</span><span class="pts-bar"><span style="width: {{ (slow_points / max_points * 100)|round }}%"></span></span><b>{{ slow_points }}</b></div>
+      <div class="pts-row"><span>Wrong</span><span class="pts-bar"><span style="width: 0%"></span></span><b>0</b></div>
+    </div>
+    <p><b>Select all that apply</b> gives partial credit: each right pick adds points and each wrong pick takes some away (never below 0).
+       For example, if 3 answers are right and you pick 2 of them plus 1 wrong one, you get about a third of the points ({{ ms_example_points }} if you answer instantly).</p>
+  </li>
+
+  <li class="card howto-step">
+    <h3><span class="pos-badge">7</span> See how you did</h3>
+    <p>When time is up, your phone tells you if you were right and how many points you earned, and the antelope cheers or gets a little sad.
+       Meanwhile the big screen shows how everyone answered, then the scoreboard.</p>
+    <div class="howto-pic howto-mascots" aria-hidden="true">
+      <figure><canvas class="howto-mascot" data-mood="cheer"></canvas><figcaption class="speech">+{{ fast_points }} points!</figcaption></figure>
+      <figure><canvas class="howto-mascot" data-mood="sad"></canvas><figcaption class="speech">So close! Next one's yours.</figcaption></figure>
+    </div>
+  </li>
+
+  <li class="card howto-step">
+    <h3><span class="pos-badge">8</span> Win!</h3>
+    <p>After the last question, everyone sees the final results. Highest score wins!</p>
+  </li>
+</ol>
+
+<div class="card howto-tips">
+  <h3>Tips</h3>
+  <ul>
+    {% if public_link %}<li>Any Wi-Fi or phone data works. Just use the QR code or link on the big screen.</li>
+    {% else %}<li>Stay on the <b>same Wi-Fi</b> as the host's computer.</li>{% endif %}
+    <li>On the results screens you can tap a <b>reaction</b> to send it to the big screen (one per screen).</li>
+    <li><b>Keep the game on screen.</b> If you leave it for more than a few seconds (switch apps, lock your phone), you're out of the game until you come back.
+        Just open the game again on the same phone to rejoin with your points. You'll play from the next question.</li>
+    <li>Keep your phone's screen on during the game.</li>
+  </ul>
+</div>
+
+<a class="btn" href="{{ back_url }}">{{ back_label }}</a>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Fill in the pixel shapes and mascots for the illustrations.
+document.querySelectorAll('[data-shape]').forEach(el => {
+  el.insertAdjacentHTML('afterbegin', AAA.answerShape(+el.dataset.shape, el.dataset.type || 'mc'));
+});
+document.querySelectorAll('canvas.howto-mascot').forEach(c => AAA.drawMascotSprite(c, c.dataset.mood));
+</script>
+{% endblock %}
