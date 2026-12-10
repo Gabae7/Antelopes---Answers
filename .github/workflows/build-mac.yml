@@ -1,0 +1,102 @@
+# Builds the Mac app on GitHub's Macs - one zip for Apple Silicon Macs and one
+# for Intel Macs - and adds both to the same Release as the Windows zip.
+#
+# Run it: GitHub > Actions > "Build Mac app" > Run workflow, type the version
+# (for example v0.2.3; use the same one as the Windows build), press Run workflow.
+# Pushing a tag such as v0.2.4 also runs it (together with the Windows build).
+name: Build Mac app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (for example v0.2.3)"
+        required: true
+        default: "v0.2.3"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # needed to create the Release and upload the zips
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15          # Apple Silicon (M-series)
+            label: mac-apple-silicon
+          - runner: macos-15-intel    # Intel
+            label: mac-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-build.txt
+          python -c "import tkinter; print('Tk', tkinter.TkVersion)"
+
+      - name: Build the app
+        run: python build_exe.py
+
+      - name: Check the app starts
+        env:
+          AAA_NO_BROWSER: "1"
+          TUNNEL: "off"
+        run: |
+          APP="dist/AntelopesAndAnswers.app/Contents/MacOS/AntelopesAndAnswers"
+          "$APP" > app.log 2>&1 &
+          PID=$!
+          OK=0
+          for i in $(seq 1 40); do
+            sleep 2
+            if curl -fsS -o /dev/null http://localhost:5050/; then OK=1; break; fi
+          done
+          kill $PID 2>/dev/null || true
+          cat app.log || true
+          ls -la "$HOME/Documents/Antelopes & Answers" || ls -la "$HOME/Library/Application Support/Antelopes & Answers"
+          if [ "$OK" != "1" ]; then echo "The app did not start."; exit 1; fi
+          echo "The app started and answered on port 5050."
+          file dist/AntelopesAndAnswers.app/Contents/MacOS/AntelopesAndAnswers
+          ls -la dist/*.zip
+
+      - name: Keep a copy of the zip (Actions > this run > Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AntelopesAndAnswers-${{ matrix.label }}
+          path: dist/AntelopesAndAnswers-${{ matrix.label }}.zip
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code (for the release notes)
+        uses: actions/checkout@v4
+
+      - name: Get both zips
+        uses: actions/download-artifact@v4
+        with:
+          path: zips
+          merge-multiple: true
+
+      - name: Publish the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          ls -la zips
+          if ! gh release view "$VERSION" > /dev/null 2>&1; then
+            gh release create "$VERSION" --title "Antelopes & Answers $VERSION" \
+              --notes-file docs/release_notes.md --target "$GITHUB_SHA" || sleep 10   # Windows build may have just made it
+          fi
+          gh release upload "$VERSION" zips/*.zip --clobber
+          gh release edit "$VERSION" --notes-file docs/release_notes.md

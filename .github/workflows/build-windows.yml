@@ -64,22 +64,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version || github.ref_name }}
         run: |
-          $notes = @"
-          ## Download and play (Windows)
-
-          1. Download **AntelopesAndAnswers-windows.zip** below (under Assets).
-          2. Right-click it > **Extract All** > **Extract**.
-          3. Open the folder and double-click **AntelopesAndAnswers.exe**.
-             - "Windows protected your PC"? Click **More info**, then **Run anyway** (the app isn't signed).
-             - Windows Firewall asks? Click **Allow access**, or players' phones can't connect.
-          4. The host screen opens in your browser. Players scan the QR code to join.
-
-          Close the small black window to stop the game. Your quizzes are saved in the ``data`` folder next to the .exe.
-          See the 1-minute video in ``docs/how_to_download_and_play.mp4`` and ``README.txt`` inside the zip.
-          "@
           gh release view $env:VERSION *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:VERSION "dist/AntelopesAndAnswers-windows.zip" --clobber
-          } else {
-            gh release create $env:VERSION "dist/AntelopesAndAnswers-windows.zip" --title "Antelopes & Answers $env:VERSION" --notes $notes --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:VERSION --title "Antelopes & Answers $env:VERSION" --notes-file docs/release_notes.md --target $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { Start-Sleep -Seconds 10 }   # the Mac build may have just made it
           }
+          gh release upload $env:VERSION "dist/AntelopesAndAnswers-windows.zip" --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Couldn't upload the zip." }
+          gh release edit $env:VERSION --notes-file docs/release_notes.md

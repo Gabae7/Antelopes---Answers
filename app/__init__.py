@@ -1,3 +1,6 @@
+import os
+import secrets
+
 from flask import Flask
 from flask_socketio import SocketIO
 
@@ -8,7 +11,10 @@ socketio = SocketIO(async_mode="threading", cors_allowed_origins="*", ping_inter
 
 def create_app():
     app = Flask(__name__)
-    app.config["SECRET_KEY"] = "antelopes-and-answers-secret-key"
+    # Signs the host's browser cookie. A fresh random key every time the game starts, so no
+    # secret is stored in the code (games live in memory anyway, so nothing is lost on restart).
+    # Set AAA_SECRET_KEY to use a fixed key instead.
+    app.config["SECRET_KEY"] = os.environ.get("AAA_SECRET_KEY") or secrets.token_hex(32)
 
     from . import db, paths
     paths.ensure_user_files()   # packaged app: copy the word lists next to the .exe on first run

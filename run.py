@@ -9,10 +9,16 @@ computer's local network address.
 
 The Windows app (AntelopesAndAnswers.exe, built with build_exe.py) runs this
 same file: it also opens the browser and keeps saved quizzes next to the .exe.
+The Mac app (AntelopesAndAnswers.app) runs it too, with a small window instead
+of the console (app/mac_window.py) and quizzes in Documents/Antelopes & Answers.
+
+On a Mac the game uses port 5050 instead of 5000, because macOS's AirPlay
+Receiver already uses port 5000 (so open http://localhost:5050 there).
 
 Settings (environment variables, e.g. in PyCharm: Run > Edit Configurations >
 Environment variables):
     TUNNEL=off      don't create the public Cloudflare link
+    AAA_PORT=5001   use another port (default 5000; 5050 on a Mac)
     AAA_DEBUG=1     developer mode: auto-reload on code changes + Flask's error
                     debugger. For safety this turns the public link OFF, since
                     the debugger must never be reachable from the internet.
@@ -26,7 +32,8 @@ import webbrowser
 
 from app import create_app, paths, socketio, tunnel
 
-PORT = 5000
+# 5000 normally; 5050 on a Mac, where AirPlay Receiver already uses 5000.
+PORT = int(os.environ.get("AAA_PORT") or (5050 if sys.platform == "darwin" else 5000))
 HOST_URL = f"http://localhost:{PORT}"
 
 app = create_app()
@@ -49,6 +56,11 @@ def port_in_use(port):
 
 def main():
     debug = os.environ.get("AAA_DEBUG", "").strip().lower() in ("1", "true", "on", "yes")
+    if paths.MAC_APP:
+        # The Mac app: a small window instead of a console (app/mac_window.py).
+        from app import mac_window
+        mac_window.run(app, socketio, tunnel, PORT, HOST_URL, paths.USER_DIR)
+        return
     if paths.FROZEN:
         # The Windows app: a small console window plus the game in the browser.
         try:
@@ -84,7 +96,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if paths.FROZEN:
+    if paths.FROZEN and not paths.MAC_APP:
         try:
             main()
         except Exception:   # keep the window open so the error can be read

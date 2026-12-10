@@ -8,8 +8,52 @@ Built with Flask + Flask-SocketIO (WebSockets) and SQLite for saved quizzes.
 
 Released under the MIT License (see [LICENSE](LICENSE)).
 
-**New here?** Watch the 1-minute video
-[How to download and play (Windows)](docs/how_to_download_and_play.mp4).
+## Download and play (no Python needed)
+
+The game comes as a ready-to-run app for **Windows** and **Mac**. Open the
+repo's **Releases** page (right side of the GitHub page) and download the
+zip for your computer under **Assets**:
+
+| Computer | Download |
+|---|---|
+| Windows 10 / 11 | `AntelopesAndAnswers-windows.zip` |
+| Mac with Apple Silicon (M1, M2, M3, M4…) | `AntelopesAndAnswers-mac-apple-silicon.zip` |
+| Mac with an Intel chip (older Macs) | `AntelopesAndAnswers-mac-intel.zip` |
+
+Not sure which Mac? Apple menu > **About This Mac**: "Chip: Apple M…" is
+Apple Silicon, "Processor: Intel" is Intel.
+
+**Windows** ([1-minute video](docs/how_to_download_and_play.mp4)):
+
+1. Right-click the zip > **Extract All** > **Extract**.
+2. Open the folder and double-click **AntelopesAndAnswers.exe**.
+   - "Windows protected your PC"? Click **More info > Run anyway**.
+   - Windows Firewall asks? Click **Allow access**.
+3. The host screen opens in your browser at **http://localhost:5000**.
+   Close the small black window to stop the game.
+
+**Mac:**
+
+1. Double-click the zip to unzip it, then drag **AntelopesAndAnswers**
+   into **Applications** (optional).
+2. Double-click the app. The first time, the Mac says it can't check it
+   (it isn't signed by Apple): click **Done**, open **System Settings >
+   Privacy & Security**, scroll down and click **Open Anyway**, then
+   **Open Anyway** again. (Older macOS: right-click the app > **Open**.)
+3. If it asks to use your Documents folder, click **Allow**.
+4. A small window opens and the host screen opens in your browser at
+   **http://localhost:5050**. Close the window or click **Stop game** to
+   stop the game.
+
+Players then scan the QR code on the host screen with their phones. More
+detail: "Windows app" and "Mac app" below (both say "run without PyCharm").
+
+| | Windows | Mac |
+|---|---|---|
+| Host screen | http://localhost:5000 | http://localhost:5050 |
+| Saved quizzes | `data` folder next to the .exe | Documents > Antelopes & Answers |
+| Stop the game | Close the black window | Close the small window / **Stop game** / Cmd+Q |
+| Public link (optional) | `cloudflared.exe` in the `tools` folder | `brew install cloudflared`, or `cloudflared` in Documents > Antelopes & Answers > tools |
 
 ## Getting the code (GitHub)
 
@@ -26,49 +70,56 @@ each computer:
 - `data/`: your saved quizzes (`quizzes.db`) and question pictures. A fresh
   copy starts with no quizzes; export a quiz to CSV to share it.
 - `.venv/` and `.idea/`: your Python environment and PyCharm settings.
-- `build/`, `dist/` and `tools/cloudflared.exe`: the built Windows app and
-  the public-link program.
+- `build/`, `dist/` and `tools/cloudflared*`: the built Windows and Mac
+  apps and the public-link program.
 
-Share the built Windows app as a GitHub Release, not by committing it.
+Share the built apps as a GitHub Release, not by committing them.
 
-### Making a Release (the downloadable Windows app)
+### Making a Release (the downloadable Windows and Mac apps)
 
-GitHub builds the Windows app for you, so nobody needs to build it by hand:
+GitHub builds the apps for you, so nobody needs to build them by hand:
 
 1. Push your latest changes.
 2. On GitHub, open **Actions > Build Windows app > Run workflow**, type a
    version such as `v0.2.3`, and press **Run workflow**.
-3. After about 5-10 minutes the **Releases** page has
+3. Then open **Actions > Build Mac app > Run workflow**, type the **same**
+   version, and press **Run workflow**.
+4. After about 5-10 minutes the **Releases** page has three zips:
    `AntelopesAndAnswers-windows.zip` (the file the how-to video tells
-   players to download). Running it again with the same version replaces
-   the zip; a new version makes a new Release.
+   players to download), `AntelopesAndAnswers-mac-apple-silicon.zip` and
+   `AntelopesAndAnswers-mac-intel.zip`. Running a build again with the same
+   version replaces its zip; a new version makes a new Release. (Pushing a
+   tag such as `v0.2.4` runs both builds at once.)
 
-The steps are in `.github/workflows/build-windows.yml`. It installs
-`requirements-build.txt`, runs `build_exe.py` on a Windows computer, checks
-that the app starts, and uploads the zip.
+The steps are in `.github/workflows/build-windows.yml` and
+`.github/workflows/build-mac.yml`. Each installs `requirements-build.txt`,
+runs `build_exe.py` on a GitHub computer of that kind, checks that the app
+starts, and uploads the zip. The Release's download instructions come from
+`docs/release_notes.md`.
 
 ## Opening in PyCharm
 
 1. Unzip the project, or clone it from GitHub (see above).
 2. In PyCharm: **File > Open...** and select the `antelopes_and_answers` folder.
 3. Set up a Python interpreter for the project if PyCharm doesn't do it
-   automatically: **File > Settings > Project: antelopes_and_answers >
-   Python Interpreter > Add Interpreter > Add Local Interpreter >
-   Virtualenv Environment > New environment**.
+   automatically: **File > Settings** (Mac: **PyCharm > Settings**) >
+   **Project: antelopes_and_answers > Python Interpreter > Add Interpreter >
+   Add Local Interpreter > Virtualenv Environment > New environment**.
 4. Open the Terminal tab in PyCharm and install dependencies:
 
    ```
    pip install -r requirements.txt
    ```
 
-   If `pip` gives a "running scripts is disabled" error, use
+   If `pip` gives a "running scripts is disabled" error (Windows), use
    `.venv\Scripts\python -m pip install -r requirements.txt` instead.
+   On a Mac, if `pip` isn't found, use `python3 -m pip install -r requirements.txt`.
 5. Right-click `run.py` and choose **Run 'run'** (or run `python run.py` in
    the terminal).
    - **"No module named 'flask'"?** The Run button is using a different
      Python. Go to **Run > Edit Configurations**, select `run`, and pick
      the interpreter whose path ends in *this* project's
-     `.venv\Scripts\python.exe`.
+     `.venv\Scripts\python.exe` (Mac: `.venv/bin/python`).
    - **Updating from an older version?** Run
      `pip install -r requirements.txt` again: v0.2.0 added
      `better-profanity` (the name filter). Without it the game still runs,
@@ -76,7 +127,8 @@ that the app starts, and uploads the zip.
    - Each newly unzipped copy needs this setup once. To avoid redoing it,
      copy a new version's files over your existing folder instead, keeping
      its `.venv` and `data` folders.
-6. You should see the server start on `http://0.0.0.0:5000`.
+6. You should see the server start on `http://0.0.0.0:5000` (on a Mac:
+   port `5050`, because AirPlay already uses 5000).
 7. **For campus Wi-Fi**, install cloudflared once so players can join from
    any network. See "Public link" under Playing below.
 
@@ -118,14 +170,50 @@ folders into it.
 Notes:
 
 - Build on Windows to get a Windows app (PyInstaller makes an app for the
-  system it runs on). Running `build_exe.py` on a Mac or Linux makes an app
-  for that system instead.
+  system it runs on). Running `build_exe.py` on a Mac makes the Mac app
+  (see "Mac app (run without PyCharm)"); on Linux it makes a Linux app.
 - `build/` and `dist/` are left out of Git (see `.gitignore`); share the zip
   through GitHub Releases rather than committing it.
 - Some antivirus programs are suspicious of new, unsigned apps made with
   PyInstaller. If Windows SmartScreen shows "Windows protected your PC",
   click **More info > Run anyway**.
 - Running from PyCharm works exactly as before; nothing changes there.
+
+## Mac app (run without PyCharm)
+
+The Mac version is a normal Mac app, `AntelopesAndAnswers.app`, with a
+small window instead of the Windows black window. GitHub builds it (see
+"Making a Release"); a Mac app can only be built on a Mac. To build one on
+your own Mac: `pip install -r requirements-build.txt` then
+`python build_exe.py` (use a Python from python.org or Homebrew that
+includes Tk). It makes `dist/AntelopesAndAnswers.app` and
+`dist/AntelopesAndAnswers-mac-apple-silicon.zip` (or `-mac-intel.zip`).
+
+There are two zips because Macs have two kinds of chips: **Apple Silicon**
+(M1, M2, M3, M4…) and **Intel** (older Macs). Apple menu > **About This Mac**
+shows which one a Mac has.
+
+**What happens when someone runs it:** the download and first-run steps are
+under "Download and play" at the top. A small window opens ("The game is
+running", with **Open host screen**, **Open quizzes folder** and **Stop
+game**) and the host screen opens in the browser at
+**http://localhost:5050**. If the game is already running, it just opens
+the browser. Closing the window, **Stop game** or Cmd+Q ask first, then
+stop the game.
+
+**Port 5050 on Macs:** macOS's AirPlay Receiver already uses port 5000, so
+on a Mac the game uses **5050** (also when run from PyCharm on a Mac). Set
+`AAA_PORT` to use another port.
+
+**Their files live in Documents > Antelopes & Answers** (a Mac app can't
+keep files inside itself): `data/` (quizzes and pictures; back this up),
+`name_filter/` and `tools/`. If the Mac says no to Documents, the folder is
+made in `~/Library/Application Support/Antelopes & Answers` instead. To
+update, replace the app; the quizzes stay where they are.
+
+**Public link on a Mac:** install cloudflared with Homebrew
+(`brew install cloudflared`) or put the `cloudflared` file in
+Documents > Antelopes & Answers > tools. The app finds either.
 
 ## Avatars — do you need to do anything?
 
@@ -284,7 +372,8 @@ contain a word from `blocked_anywhere.txt` (Scunthorpe, Shitake). Add them to
 `allowed_words.txt` if a student needs one.
 
 **Testing a name** without starting a game: open
-`http://localhost:5000/play/check-name?name=Some%20Name` in a browser.
+`http://localhost:5000/play/check-name?name=Some%20Name` in a browser
+(port 5050 on a Mac).
 `"ok": true` means it's allowed.
 
 The code is in `app/name_filter.py`. No filter is perfect: someone can still
@@ -496,7 +585,7 @@ tells whether it's correct. PDFs that show the questions as cards side by
 side aren't supported; switch the details page to the list view first.
 
 Both packages are in `requirements.txt` (`pip install -r requirements.txt`)
-and are bundled into the Windows app by `build_exe.py`.
+and are bundled into the Windows and Mac apps by `build_exe.py`.
 
 ## Playing
 
@@ -506,7 +595,8 @@ guide: joining, picking an avatar, the question types, and how scoring
 works. Its timings and point values are read from `app/game.py`, so the
 guide stays correct if you change them.
 
-- On the host's computer, open **http://localhost:5000**.
+- On the host's computer, open **http://localhost:5000** (on a Mac:
+  **http://localhost:5050**). The Windows and Mac apps open it for you.
 - Go to **Create** to build a quiz:
   - Give it a name, click **Add Question**.
   - Type the question text, then pick a **Type** from the dropdown:
@@ -539,8 +629,10 @@ account is needed.
 
 How it works once set up:
 
-- When you start the game (`run.py`), it starts the link by itself. After
-  5-15 seconds the console says `[public link] ready: https://...`.
+- When you start the game (`run.py` or the Windows/Mac app), it starts the
+  link by itself. After 5-15 seconds the console says
+  `[public link] ready: https://...` (the Mac app has no console; just
+  check the host lobby).
 - The host lobby shows a green **"Players can join from any Wi-Fi or phone
   data"** note, and the QR code points at the public link. If you open the
   lobby before the link is ready, it switches over automatically.
@@ -586,6 +678,24 @@ PyCharm wasn't restarted; you can also point to it directly with the
 tunnel; try another network or a phone hotspot for the laptop. Only the
 host computer needs that connection, and players can still use any Wi-Fi.
 
+#### Setting it up on a Mac
+
+1. **Install cloudflared** (one time). Pick one:
+   - with [Homebrew](https://brew.sh): open **Terminal** and run
+     `brew install cloudflared`, **or**
+   - download `cloudflared-darwin-arm64.tgz` (Apple Silicon) or
+     `cloudflared-darwin-amd64.tgz` (Intel) from
+     https://github.com/cloudflare/cloudflared/releases/latest, double-click
+     it to unpack, and put the `cloudflared` file in
+     **Documents > Antelopes & Answers > tools** (Mac app) or in a `tools`
+     folder next to `run.py` (PyCharm).
+2. **Restart the game.** Open http://localhost:5050, host a quiz, and check
+   the lobby for the green note. Test with a phone on cellular data.
+
+If the downloaded file won't run, the Mac may be blocking it the same way
+as the app: in Terminal, run `xattr -d com.apple.quarantine` followed by a
+space and drag the `cloudflared` file into the window, then press Return.
+
 #### Settings
 
 Set these in PyCharm under **Run > Edit Configurations > Environment
@@ -597,6 +707,7 @@ variables** (or in your shell):
 | `CLOUDFLARED_PATH=...` | Full path to cloudflared if it isn't found automatically. |
 | `HOST_IPS=...` | Extra device addresses allowed to manage/host quizzes (comma-separated). |
 | `PUBLIC_URL=...` | Force the address used in the QR code (overrides everything). |
+| `AAA_PORT=5001` | Use another port (default 5000; 5050 on a Mac). |
 | `AAA_DEBUG=1` | Developer mode: auto-reload on code changes plus Flask's error debugger. This **turns the public link off**, because that debugger must never be reachable from the internet. |
 
 ### Joining from other devices: troubleshooting
@@ -607,6 +718,9 @@ variables** (or in your shell):
 - **Windows firewall:** without the public link, Windows may ask whether to
   allow Python on the network the first time. Allow it for **Private**
   networks, or phones on the same Wi-Fi won't be able to connect.
+- **Mac firewall:** if the Mac's firewall is on, it may ask whether to
+  allow AntelopesAndAnswers (or Python) to accept incoming connections.
+  Click **Allow**, or phones on the same Wi-Fi won't be able to connect.
 - **Wrong address in the QR code?** Set `PUBLIC_URL` (see Settings), e.g.
   `PUBLIC_URL=http://raspberrypi.local:5000`.
 
@@ -717,11 +831,14 @@ antelopes_and_answers/
   .gitignore              Files Git leaves out (data, .venv, builds...)
   .gitattributes          Line-ending rules for Git
   .github/workflows/build-windows.yml   Builds the Windows zip and publishes a Release
-  docs/how_to_download_and_play.mp4   1-minute video: download and play on Windows
+  .github/workflows/build-mac.yml       Builds the two Mac zips and adds them to the Release
+  docs/release_notes.md   Download steps shown on each Release
+  docs/how_to_download_and_play.mp4   1-minute video: download and play on Windows (Mac steps are in "Download and play")
   requirements.txt
-  build_exe.py            Builds the Windows app (see "Windows app")
+  build_exe.py            Builds the Windows app (see "Windows app") or, on a Mac, the Mac app
   requirements-build.txt  Extra package needed only for building the app (PyInstaller)
-  assets/icon.ico         The app's icon
+  assets/icon.ico         The app's icon (Windows)
+  assets/icon.icns        The app's icon (Mac)
   app/
     __init__.py            Flask app factory
     db.py                  SQLite storage for saved quizzes (mc/tf/ms)
@@ -733,7 +850,8 @@ antelopes_and_answers/
     csv_io.py               CSV import/export for quizzes
     kahoot_pdf.py           Import a quiz from a Kahoot details page saved as PDF
     name_filter.py          Blocks inappropriate player names (uses name_filter/*.txt)
-    paths.py                Where data, word lists and tools live (project folder or next to the .exe)
+    paths.py                Where data, word lists and tools live (project folder, next to the .exe, or Documents on a Mac)
+    mac_window.py           The Mac app's small "game is running" window
     images.py               Question pictures: upload checks, storage, cleanup
     templates/              HTML pages (one per wireframe screen)
     static/

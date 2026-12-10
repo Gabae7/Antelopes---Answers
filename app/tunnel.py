@@ -77,7 +77,8 @@ def find_cloudflared():
         if local:
             candidates.append(os.path.join(local, "Microsoft", "WinGet", "Links", "cloudflared.exe"))
     else:
-        candidates += ["/usr/local/bin/cloudflared", "/usr/bin/cloudflared",
+        candidates += ["/opt/homebrew/bin/cloudflared",   # Homebrew on Apple Silicon Macs
+                       "/usr/local/bin/cloudflared", "/usr/bin/cloudflared",
                        os.path.expanduser("~/cloudflared"), os.path.expanduser("~/.local/bin/cloudflared")]
     # a copy dropped into the tools/ folder (project folder, or next to the .exe) also works
     from .paths import TOOLS_DIR
